@@ -24,11 +24,12 @@ const LOCKSTEP = 0.05;
 // Installed in the page before the action. Samples every watched panel on each frame for `TRACE`
 // ms, records the action's time (the first trusted or scripted click or keydown) and, when asked,
 // clicks `reverse` on the first frame at or after `REVERSE_AFTER` ms from the action at which the
-// first panel is mid-motion. Each sample also lists the panel's running opacity transitions with
-// their start and end values, which frame sampling can miss. After a reversal click, the first
-// panel's height is also read where its `data-expanded` flips: the read forces the style change
-// that starts the new transitions, so it's the track's start (`boundary`). Its keyframes can't
-// give that start: Chromium reports the current value in both.
+// first panel is mid-motion, never on the first since the action. Each sample also lists the
+// panel's running opacity transitions with their start and end values, which frame sampling can
+// miss. After a reversal click, the first panel's height is also read where its `data-expanded`
+// flips: the read forces the style change that starts the new transitions, so it's the track's
+// start (`boundary`). Its keyframes can't give that start: Chromium reports the current value in
+// both.
 function armTrace({ ids, duration, reverse, reverseAfter }) {
   const trace = {
     frames: [],
@@ -132,8 +133,11 @@ function armTrace({ ids, duration, reverse, reverseAfter }) {
     trace.frames.push(frame);
 
     if (reverse && trace.actionAt !== null && trace.reversedAt === null) {
-      // Mid-motion: a stalled engine can reach 60 ms before the panel has moved at all.
+      // Mid-motion: a stalled engine can reach 60 ms before the panel has moved at all. The checks
+      // read the old motion's speed from two frames, and on a slow machine the first comes after
+      // 60 ms.
       const moving = frame.panels[ids[0]];
+      const framesSinceAction = trace.frames.filter(({ at }) => at >= trace.actionAt).length;
       const midMotion =
         moving !== null &&
         moving.phase !== "present" &&
@@ -141,7 +145,7 @@ function armTrace({ ids, duration, reverse, reverseAfter }) {
         moving.opacity > 0.01 &&
         moving.opacity < 0.99;
 
-      if (now - trace.actionAt >= reverseAfter && midMotion) {
+      if (now - trace.actionAt >= reverseAfter && framesSinceAction > 1 && midMotion) {
         const panel = document.getElementById(ids[0]);
         const flip = new MutationObserver(() => {
           flip.disconnect();
