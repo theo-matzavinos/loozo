@@ -51,7 +51,7 @@ const { sanitizeRequestHeaders } = await import(
 );
 const id = "test";
 const path = `/_rpc/${id}/read`;
-const scopeMarker = Symbol.for("@loozo/angular-launch/private-request-scope/v4");
+const scopeMarker = Symbol.for("@loozo/angular-launch/private-request-scope/v5");
 
 const prerenderedPage = "http://localhost:4200/about";
 
