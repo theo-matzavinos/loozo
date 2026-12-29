@@ -1,27 +1,13 @@
-import { Directive, computed, forwardRef, inject, input, signal } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import { Directive, computed, inject, input, signal } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import { OrigamiButton, OrigamiButtonOptions } from "@loozo/origami-ui/button";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { CarouselContext } from "./carousel-context";
 
 /** Effective configuration of a slide picker item, replaced as a whole. */
-export abstract class OrigamiCarouselPickerItemOptions {
+export abstract class OrigamiCarouselPickerItemOptions extends ɵReplaceableOptions {
   /** The `value` of the slide this item jumps to, required on the directive. */
   abstract readonly value: Signal<string>;
-
-  /**
-   * Replaces picker item Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () =>
-      | Type<OrigamiCarouselPickerItemOptions>
-      | AbstractType<OrigamiCarouselPickerItemOptions>,
-  ): Provider {
-    return { provide: OrigamiCarouselPickerItemOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all picker item Options with a structurally compatible result.

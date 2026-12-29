@@ -1,12 +1,12 @@
-import { forwardRef } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
+import { ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 
 /**
  * Effective panel configuration. Its root and Handles read it only once the panel has registered
  * in `ngOnInit`, after Angular set its inputs, so replacement Options may use required inputs.
  * Sizes are percentages of the root's panel space.
  */
-export abstract class OrigamiSplitterPanelOptions {
+export abstract class OrigamiSplitterPanelOptions extends ɵReplaceableOptions {
   /**
    * The panel's key in its root's layout; `undefined`, the direct directive's default, keys it by
    * its `id`, which is stable only within one rendered page: a panel whose size is saved needs an
@@ -33,18 +33,6 @@ export abstract class OrigamiSplitterPanelOptions {
   abstract readonly collapsedSize: Signal<number>;
   /** Effective DOM ID; its Handles' `aria-controls` name it while it is their primary panel. */
   abstract readonly id: Signal<string>;
-
-  /**
-   * Replaces panel Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiSplitterPanelOptions> | AbstractType<OrigamiSplitterPanelOptions>,
-  ): Provider {
-    return { provide: OrigamiSplitterPanelOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all panel Options with a structurally compatible result.

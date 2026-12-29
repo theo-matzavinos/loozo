@@ -4,14 +4,13 @@ import {
   Service,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import { outputFromObservable } from "@angular/core/rxjs-interop";
 import { OrigamiButton, OrigamiButtonOptions } from "@loozo/origami-ui/button";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import type { Observable } from "rxjs";
 import { MenuItemContext } from "./menu-item-context";
 import { MenuRadioGroupContext } from "./menu-radio-group";
@@ -20,7 +19,7 @@ import { MenuRadioGroupContext } from "./menu-radio-group";
  * Effective radio item configuration. Other parts read it only once the item has registered in
  * `ngOnInit`, after Angular set its inputs, so replacement Options may use required inputs.
  */
-export abstract class OrigamiMenuRadioItemOptions {
+export abstract class OrigamiMenuRadioItemOptions extends ɵReplaceableOptions {
   /** The value its group's `value` takes when the item is selected; it is checked while they're equal. */
   abstract readonly value: Signal<string>;
   /**
@@ -34,18 +33,6 @@ export abstract class OrigamiMenuRadioItemOptions {
    * when a key is pressed.
    */
   abstract readonly label: Signal<string | null>;
-
-  /**
-   * Replaces radio item Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiMenuRadioItemOptions> | AbstractType<OrigamiMenuRadioItemOptions>,
-  ): Provider {
-    return { provide: OrigamiMenuRadioItemOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all radio item Options with a structurally compatible result.

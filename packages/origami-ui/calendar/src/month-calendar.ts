@@ -6,18 +6,17 @@ import {
   Service,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   model,
   numberAttribute,
   signal,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
 import { outputFromObservable } from "@angular/core/rxjs-interop";
 import type { FormValueControl } from "@angular/forms/signals";
 import { ɵrequestSingleSelection } from "@loozo/origami-ui/collection";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import type { OrigamiCalendarPeriodRecord } from "./calendar";
 import { canonicalMonth, firstDayOf, lastDayOf } from "./calendar-date";
 import type { Weekday } from "./calendar-date";
@@ -31,7 +30,7 @@ import { createSelectedDescription } from "./calendar-selected-description";
  * defaults. Months are canonical `YYYY-MM` strings and years `YYYY`, Gregorian, 0001–9999; they
  * carry no time zone and compare chronologically with `<`.
  */
-export abstract class OrigamiMonthCalendarOptions {
+export abstract class OrigamiMonthCalendarOptions extends ɵReplaceableOptions {
   /**
    * Writable chosen month, `YYYY-MM`; the direct directive model defaults to null. Only a user's
    * choice of an enabled month in the months view writes it, and not while the root is disabled
@@ -106,18 +105,6 @@ export abstract class OrigamiMonthCalendarOptions {
    * `OrigamiCalendarOptions.selectedDescription`.
    */
   abstract readonly selectedDescription: Signal<string>;
-
-  /**
-   * Replaces month Calendar Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiMonthCalendarOptions> | AbstractType<OrigamiMonthCalendarOptions>,
-  ): Provider {
-    return { provide: OrigamiMonthCalendarOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all month Calendar Options with a structurally compatible result.

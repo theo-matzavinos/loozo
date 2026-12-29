@@ -1,11 +1,11 @@
-import { forwardRef } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
+import { ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 
 /**
  * Effective `ogFileField` configuration, replaced as a whole rather than merged with unused
  * defaults.
  */
-export abstract class OrigamiFileFieldOptions {
+export abstract class OrigamiFileFieldOptions extends ɵReplaceableOptions {
   /**
    * Writable chosen file, or null for none; the direct directive model defaults to null. A
    * genuine pick in the Input's native picker, a drop on an `ogFileFieldDropZone` and a pick made
@@ -24,18 +24,6 @@ export abstract class OrigamiFileFieldOptions {
    * mirrored. Direct default false.
    */
   abstract readonly disabled: Signal<boolean>;
-
-  /**
-   * Replaces file field Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class; forward references
-   *   are supported.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiFileFieldOptions> | AbstractType<OrigamiFileFieldOptions>,
-  ): Provider {
-    return { provide: OrigamiFileFieldOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces the entire file field Options configuration without merging unused directive

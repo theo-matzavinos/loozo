@@ -1,24 +1,12 @@
-import { DestroyRef, Directive, computed, forwardRef, inject, input } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
-import { injectDeferred, injectUniqueId } from "@loozo/origami-ui/utils";
+import { DestroyRef, Directive, computed, inject, input } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
+import { injectDeferred, injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { CalendarContext } from "./calendar-context";
 
 /** Effective Heading identity. */
-export abstract class OrigamiCalendarHeadingOptions {
+export abstract class OrigamiCalendarHeadingOptions extends ɵReplaceableOptions {
   /** Effective DOM ID, which the Grid's `aria-labelledby` names. */
   abstract readonly id: Signal<string>;
-
-  /**
-   * Replaces Heading Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiCalendarHeadingOptions> | AbstractType<OrigamiCalendarHeadingOptions>,
-  ): Provider {
-    return { provide: OrigamiCalendarHeadingOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Heading Options with a structurally compatible result.

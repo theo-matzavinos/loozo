@@ -1,15 +1,6 @@
-import {
-  DestroyRef,
-  Directive,
-  Service,
-  computed,
-  forwardRef,
-  inject,
-  input,
-  signal,
-} from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
-import { injectDeferred, injectUniqueId } from "@loozo/origami-ui/utils";
+import { DestroyRef, Directive, Service, computed, inject, input, signal } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
+import { injectDeferred, injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { DialogContext } from "./dialog";
 
 type DescriptionPart = { readonly id: () => string };
@@ -44,23 +35,9 @@ export class DialogDescriptions {
 }
 
 /** Effective Description identity, named by its Dialog's Content. */
-export abstract class OrigamiDialogDescriptionOptions {
+export abstract class OrigamiDialogDescriptionOptions extends ɵReplaceableOptions {
   /** Effective DOM ID; Content's `aria-describedby` names it while the Description is mounted. */
   abstract readonly id: Signal<string>;
-
-  /**
-   * Substitutes the Description's entire effective Options.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () =>
-      | Type<OrigamiDialogDescriptionOptions>
-      | AbstractType<OrigamiDialogDescriptionOptions>,
-  ): Provider {
-    return { provide: OrigamiDialogDescriptionOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Substitutes reactive Description identity.

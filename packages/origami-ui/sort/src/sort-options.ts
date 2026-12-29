@@ -1,9 +1,9 @@
-import { forwardRef } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
+import { ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import type { OrigamiSortDescriptor, OrigamiSortDirection } from "./sort-math";
 
 /** Effective Sort configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiSortOptions {
+export abstract class OrigamiSortOptions extends ɵReplaceableOptions {
   /**
    * The active sort, or null for none; direct default null. A Sort Button's activation assigns its
    * header's next sort here, once per activation; nothing else in Origami writes it. A value that
@@ -27,18 +27,6 @@ export abstract class OrigamiSortOptions {
    * which are the consumer's, aren't affected. Direct default false.
    */
   abstract readonly disabled: Signal<boolean>;
-
-  /**
-   * Replaces Sort Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiSortOptions> | AbstractType<OrigamiSortOptions>,
-  ): Provider {
-    return { provide: OrigamiSortOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Sort Options with a structurally compatible result, without merging unused

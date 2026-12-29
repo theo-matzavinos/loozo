@@ -1,10 +1,10 @@
-import { Directive, Service, computed, forwardRef, inject, input } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import { Directive, Service, computed, inject, input } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import {
   ɵOrigamiRovingFocusContext,
   ɵOrigamiRovingFocusOptions,
 } from "@loozo/origami-ui/collection";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 
 /**
  * The roving value a Toolbar control registers while focus is inside its own Content, and
@@ -16,21 +16,9 @@ export const contentFocusValue = "ɵorigami-toolbar-content-focus";
 export type OrigamiToolbarOrientation = "horizontal" | "vertical";
 
 /** Effective root configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiToolbarOptions {
+export abstract class OrigamiToolbarOptions extends ɵReplaceableOptions {
   /** Arrow-key axis and `aria-orientation`, also for Toolbar groups; default `horizontal`. */
   abstract readonly orientation: Signal<OrigamiToolbarOrientation>;
-
-  /**
-   * Replaces Toolbar Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiToolbarOptions> | AbstractType<OrigamiToolbarOptions>,
-  ): Provider {
-    return { provide: OrigamiToolbarOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Toolbar Options with a structurally compatible result.

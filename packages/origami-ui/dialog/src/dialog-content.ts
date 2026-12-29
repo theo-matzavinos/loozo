@@ -1,27 +1,23 @@
-import {
-  DestroyRef,
-  Directive,
-  ElementRef,
-  Service,
-  computed,
-  forwardRef,
-  inject,
-  input,
-} from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import { DestroyRef, Directive, ElementRef, Service, computed, inject, input } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import {
   OrigamiPresence,
   OrigamiPresenceOptions,
   OrigamiPresenceState,
   ɵOrigamiPresencePresentation,
 } from "@loozo/origami-ui/presence";
-import { injectDeferred, injectUniqueId, ɵOrigamiDescribedBy } from "@loozo/origami-ui/utils";
+import {
+  injectDeferred,
+  injectUniqueId,
+  ɵOrigamiDescribedBy,
+  ɵReplaceableOptions,
+} from "@loozo/origami-ui/utils";
 import { DialogContext } from "./dialog";
 import { DialogDescriptions } from "./dialog-description";
 import { DialogSession } from "./dialog-session";
 
 /** Whole, substitutable Content configuration, resolved after construction. */
-export abstract class OrigamiDialogContentOptions {
+export abstract class OrigamiDialogContentOptions extends ɵReplaceableOptions {
   /** Effective reactive DOM ID; the Trigger's `aria-controls` names it while Content is mounted. */
   abstract readonly id: Signal<string>;
   /**
@@ -35,18 +31,6 @@ export abstract class OrigamiDialogContentOptions {
    * Trigger.
    */
   abstract readonly returnFocus: Signal<HTMLElement | null>;
-
-  /**
-   * Replaces every Content Option with an existing compatible provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class; forward references
-   *   are supported.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiDialogContentOptions> | AbstractType<OrigamiDialogContentOptions>,
-  ): Provider {
-    return { provide: OrigamiDialogContentOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces every Content Option, without merging unused directive defaults.

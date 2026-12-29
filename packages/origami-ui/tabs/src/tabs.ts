@@ -3,26 +3,18 @@ import {
   Service,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   model,
   signal,
 } from "@angular/core";
-import type {
-  AbstractType,
-  DestroyRef,
-  Provider,
-  Signal,
-  Type,
-  WritableSignal,
-} from "@angular/core";
+import type { DestroyRef, Provider, Signal, WritableSignal } from "@angular/core";
 import {
   ɵOrigamiRovingFocusContext,
   ɵOrigamiRovingFocusOptions,
   ɵOrigamiSelectionItems,
 } from "@loozo/origami-ui/collection";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 
 /** Tabs list axis: `horizontal` uses ArrowLeft/ArrowRight (reading-direction aware), `vertical` uses ArrowUp/ArrowDown. */
 export type OrigamiTabsOrientation = "horizontal" | "vertical";
@@ -31,7 +23,7 @@ export type OrigamiTabsOrientation = "horizontal" | "vertical";
 export type OrigamiTabsActivation = "automatic" | "manual";
 
 /** Effective root configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiTabsOptions {
+export abstract class OrigamiTabsOptions extends ɵReplaceableOptions {
   /**
    * Writable selected value; the direct directive model defaults to null. Null or a value no
    * Trigger has selects nothing and is never normalized. External writes remain authoritative.
@@ -47,18 +39,6 @@ export abstract class OrigamiTabsOptions {
   abstract readonly orientation: Signal<OrigamiTabsOrientation>;
   /** Whether keyboard focus movement also selects; default `automatic`. */
   abstract readonly activation: Signal<OrigamiTabsActivation>;
-
-  /**
-   * Replaces Tabs Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiTabsOptions> | AbstractType<OrigamiTabsOptions>,
-  ): Provider {
-    return { provide: OrigamiTabsOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Tabs Options with a structurally compatible result.

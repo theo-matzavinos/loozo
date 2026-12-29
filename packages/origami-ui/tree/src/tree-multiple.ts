@@ -4,21 +4,20 @@ import {
   ElementRef,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   model,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
 import { outputFromObservable } from "@angular/core/rxjs-interop";
 import type { FormValueControl } from "@angular/forms/signals";
 import { ɵrequestMultipleSelection } from "@loozo/origami-ui/collection";
 import { ɵOrigamiFieldMembership } from "@loozo/origami-ui/field";
-import { injectDeferred, ɵOrigamiDescribedBy } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵOrigamiDescribedBy, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { OrigamiTreeState, TreeContext, TreeRootOptions, ɵOrigamiTreeRoot } from "./tree";
 
 /** Effective Multiple configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiTreeMultipleOptions {
+export abstract class OrigamiTreeMultipleOptions extends ɵReplaceableOptions {
   /**
    * Writable selected values; the direct directive model defaults to empty. Values no item has
    * persist in order and are never pruned; user selection writes new arrays. External writes
@@ -37,18 +36,6 @@ export abstract class OrigamiTreeMultipleOptions {
    * `focusableWhenDisabled` item, else there is none.
    */
   abstract readonly disabled: Signal<boolean>;
-
-  /**
-   * Replaces Multiple Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiTreeMultipleOptions> | AbstractType<OrigamiTreeMultipleOptions>,
-  ): Provider {
-    return { provide: OrigamiTreeMultipleOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Multiple Options with a structurally compatible result.

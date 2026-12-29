@@ -5,13 +5,12 @@ import {
   Service,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import type { FieldTree } from "@angular/forms/signals";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { StepperContext } from "./stepper-context";
 import type { StepperStepRecord } from "./stepper-context";
 
@@ -19,7 +18,7 @@ import type { StepperStepRecord } from "./stepper-context";
  * Effective Step configuration. Other parts read it only once the Step has registered in
  * `ngOnInit`, after Angular set its inputs, so replacement Options may use required inputs.
  */
-export abstract class OrigamiStepperStepOptions {
+export abstract class OrigamiStepperStepOptions extends ɵReplaceableOptions {
   /** The Step's value: unique within its root, and paired with the Triggers of the same value. */
   abstract readonly value: Signal<string>;
   /**
@@ -36,18 +35,6 @@ export abstract class OrigamiStepperStepOptions {
    * ignores its field and it is never complete. The root's `disabled` is a separate switch.
    */
   abstract readonly disabled: Signal<boolean>;
-
-  /**
-   * Replaces Step Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiStepperStepOptions> | AbstractType<OrigamiStepperStepOptions>,
-  ): Provider {
-    return { provide: OrigamiStepperStepOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Step Options with a structurally compatible result.

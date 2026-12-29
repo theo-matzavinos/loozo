@@ -1,15 +1,6 @@
-import {
-  DestroyRef,
-  Directive,
-  Service,
-  computed,
-  forwardRef,
-  inject,
-  input,
-  signal,
-} from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
-import { injectDeferred, injectUniqueId } from "@loozo/origami-ui/utils";
+import { DestroyRef, Directive, Service, computed, inject, input, signal } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
+import { injectDeferred, injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 
 /** @internal A group's registered label IDs, in registration order. */
 @Service({ autoProvided: false })
@@ -73,21 +64,9 @@ export class OrigamiMenuGroup {
 }
 
 /** Substitutable group label identity. */
-export abstract class OrigamiMenuGroupLabelOptions {
+export abstract class OrigamiMenuGroupLabelOptions extends ɵReplaceableOptions {
   /** Effective reactive DOM ID, which the group's `aria-labelledby` names. */
   abstract readonly id: Signal<string>;
-
-  /**
-   * Replaces group label Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class; forward references
-   *   are supported.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiMenuGroupLabelOptions> | AbstractType<OrigamiMenuGroupLabelOptions>,
-  ): Provider {
-    return { provide: OrigamiMenuGroupLabelOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces group label Options.

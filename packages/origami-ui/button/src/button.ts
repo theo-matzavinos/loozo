@@ -1,13 +1,13 @@
-import { Directive, booleanAttribute, computed, forwardRef, input } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import { Directive, booleanAttribute, computed, input } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 
 /**
  * Effective Button configuration, replaced as a whole rather than merged with unused defaults.
  * Every Origami button part composes `ogButton` and supplies these Options from its own effective
  * disabled state, its root's or its own, and its own `focusableWhenDisabled`.
  */
-export abstract class OrigamiButtonOptions {
+export abstract class OrigamiButtonOptions extends ɵReplaceableOptions {
   /** Disables the button: `aria-disabled="true"` and `data-disabled`, plus native `disabled` unless `focusableWhenDisabled`; direct default false. */
   abstract readonly disabled: Signal<boolean>;
   /**
@@ -17,18 +17,6 @@ export abstract class OrigamiButtonOptions {
    * activation. Direct default false.
    */
   abstract readonly focusableWhenDisabled: Signal<boolean>;
-
-  /**
-   * Replaces Button Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiButtonOptions> | AbstractType<OrigamiButtonOptions>,
-  ): Provider {
-    return { provide: OrigamiButtonOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Button Options with a structurally compatible result.

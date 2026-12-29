@@ -1,8 +1,8 @@
-import { forwardRef } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
+import { ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 
 /** Effective Progress configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiProgressOptions {
+export abstract class OrigamiProgressOptions extends ɵReplaceableOptions {
   /**
    * The amount done, from 0 to `max`; null by default on the directive, which means unknown
    * progress: the bar is indeterminate. A non-finite value is indeterminate too. A finite value
@@ -23,18 +23,6 @@ export abstract class OrigamiProgressOptions {
    * indeterminate ("Loading…"); the consumer owns its translation.
    */
   abstract readonly valueText: Signal<string | null>;
-
-  /**
-   * Replaces Progress Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiProgressOptions> | AbstractType<OrigamiProgressOptions>,
-  ): Provider {
-    return { provide: OrigamiProgressOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Progress Options with a structurally compatible result, without merging unused

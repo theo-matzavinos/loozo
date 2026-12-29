@@ -1,11 +1,11 @@
-import { forwardRef } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
+import { ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 
 /**
  * Effective `ogNumberField` configuration, replaced as a whole rather than merged with unused
  * defaults.
  */
-export abstract class OrigamiNumberFieldOptions {
+export abstract class OrigamiNumberFieldOptions extends ɵReplaceableOptions {
   /**
    * Writable committed value: a finite number or null; the direct directive model defaults to
    * null. Editing writes it whenever the Input's text is a whole number, and null when the text is
@@ -61,18 +61,6 @@ export abstract class OrigamiNumberFieldOptions {
   abstract readonly disabled: Signal<boolean>;
   /** Makes the Input natively readonly, still focusable, and blocks stepping; direct default false. */
   abstract readonly readonly: Signal<boolean>;
-
-  /**
-   * Replaces number field Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class; forward references
-   *   are supported.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiNumberFieldOptions> | AbstractType<OrigamiNumberFieldOptions>,
-  ): Provider {
-    return { provide: OrigamiNumberFieldOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces the entire number field Options configuration without merging unused directive

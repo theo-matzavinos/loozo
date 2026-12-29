@@ -6,21 +6,20 @@ import {
   afterEveryRender,
   afterRenderEffect,
   computed,
-  forwardRef,
   inject,
   input,
   model,
   numberAttribute,
   signal,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
 import { EventPhase } from "@angular/core/primitives/event-dispatch";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { NavigationMenuIntent } from "./navigation-menu-intent";
 import type { NavigationMenuItemContext } from "./navigation-menu-item";
 
 /** Whole, substitutable root configuration, resolved after construction. */
-export abstract class OrigamiNavigationMenuOptions {
+export abstract class OrigamiNavigationMenuOptions extends ɵReplaceableOptions {
   /**
    * The value of the item requested open, `null` for none; direct model default `null`. Item
    * activation, hover intent and dismissal write it. It's a request, not a shown panel: an item
@@ -40,18 +39,6 @@ export abstract class OrigamiNavigationMenuOptions {
    * with `openDelay`'s bounds.
    */
   abstract readonly closeDelay: Signal<number>;
-
-  /**
-   * Replaces all root Options with an existing compatible provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class; supports forward
-   *   references.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiNavigationMenuOptions> | AbstractType<OrigamiNavigationMenuOptions>,
-  ): Provider {
-    return { provide: OrigamiNavigationMenuOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all root Options, without merging unused directive defaults.

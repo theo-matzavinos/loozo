@@ -5,21 +5,25 @@ import {
   Service,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   model,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
 import { outputFromObservable } from "@angular/core/rxjs-interop";
 import type { FormCheckboxControl } from "@angular/forms/signals";
 import { OrigamiButton, OrigamiButtonOptions } from "@loozo/origami-ui/button";
 import { ɵOrigamiFieldMembership } from "@loozo/origami-ui/field";
-import { injectDeferred, injectUniqueId, ɵOrigamiDescribedBy } from "@loozo/origami-ui/utils";
+import {
+  injectDeferred,
+  injectUniqueId,
+  ɵOrigamiDescribedBy,
+  ɵReplaceableOptions,
+} from "@loozo/origami-ui/utils";
 import { Subject } from "rxjs";
 
 /** Effective Checkbox configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiCheckboxOptions {
+export abstract class OrigamiCheckboxOptions extends ɵReplaceableOptions {
   /**
    * Writable checked intent, the underlying value also while mixed; the direct directive model
    * defaults to false. A changed binding value or direct write applies as is.
@@ -40,18 +44,6 @@ export abstract class OrigamiCheckboxOptions {
   abstract readonly focusableWhenDisabled: Signal<boolean>;
   /** Effective DOM ID; an `ogFieldLabel` of its Field names it with `for`. */
   abstract readonly id: Signal<string>;
-
-  /**
-   * Replaces Checkbox Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiCheckboxOptions> | AbstractType<OrigamiCheckboxOptions>,
-  ): Provider {
-    return { provide: OrigamiCheckboxOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Checkbox Options with a structurally compatible result.

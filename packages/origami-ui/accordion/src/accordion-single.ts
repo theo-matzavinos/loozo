@@ -1,15 +1,7 @@
-import {
-  Directive,
-  Service,
-  booleanAttribute,
-  forwardRef,
-  inject,
-  input,
-  model,
-} from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import { Directive, Service, booleanAttribute, inject, input, model } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
 import { ɵrequestSingleSelection } from "@loozo/origami-ui/collection";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import {
   OrigamiAccordionOptions,
   OrigamiAccordionState,
@@ -19,26 +11,15 @@ import {
 
 /**
  * Effective Single configuration. Unknown values remain authoritative and are never auto-normalized.
- * Helper providers replace configuration locally.
+ * Helper providers replace configuration locally; it is resolved after construction.
  */
-export abstract class OrigamiAccordionSingleOptions {
+export abstract class OrigamiAccordionSingleOptions extends ɵReplaceableOptions {
   /** Writable nullable selected value, default null. Ordinary writable signals are valid replacements. */
   abstract readonly value: WritableSignal<string | null>;
   /** Root user-request disabled policy, default false; external selection writes remain authoritative. */
   abstract readonly disabled: Signal<boolean>;
   /** Whether a selected enabled item can request clearing to null; default false. */
   abstract readonly collapsible: Signal<boolean>;
-
-  /**
-   * Replaces all Single configuration with a compatible existing provider.
-   * @param type - Concrete or abstract class supplier; forward references are supported.
-   * @returns A local provider, resolved after construction.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiAccordionSingleOptions> | AbstractType<OrigamiAccordionSingleOptions>,
-  ): Provider {
-    return { provide: OrigamiAccordionSingleOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Single configuration with factory-owned signals.

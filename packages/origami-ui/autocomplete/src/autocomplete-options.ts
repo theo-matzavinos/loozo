@@ -1,8 +1,8 @@
-import { forwardRef } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
+import { ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 
 /** Effective root configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiAutocompleteOptions {
+export abstract class OrigamiAutocompleteOptions extends ɵReplaceableOptions {
   /**
    * Writable text of the input, the only text there is; the direct directive model defaults to
    * `""`. Typing writes it, and so does choosing an item with a value. Nothing reverts it. External
@@ -19,18 +19,6 @@ export abstract class OrigamiAutocompleteOptions {
    * default false. A row a key or the pointer highlighted stays highlighted.
    */
   abstract readonly autoHighlight: Signal<boolean>;
-
-  /**
-   * Replaces Autocomplete Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiAutocompleteOptions> | AbstractType<OrigamiAutocompleteOptions>,
-  ): Provider {
-    return { provide: OrigamiAutocompleteOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Autocomplete Options with a structurally compatible result.

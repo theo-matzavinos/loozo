@@ -1,24 +1,12 @@
-import { DestroyRef, Directive, computed, forwardRef, inject, input } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
-import { injectDeferred, injectUniqueId } from "@loozo/origami-ui/utils";
+import { DestroyRef, Directive, computed, inject, input } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
+import { injectDeferred, injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { FieldContext } from "./field";
 
 /** Effective Description identity, named by its Field's control. */
-export abstract class OrigamiFieldDescriptionOptions {
+export abstract class OrigamiFieldDescriptionOptions extends ɵReplaceableOptions {
   /** Effective DOM ID; the Field's control names it in `aria-describedby` while it is mounted. */
   abstract readonly id: Signal<string>;
-
-  /**
-   * Substitutes the Description's entire effective Options.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiFieldDescriptionOptions> | AbstractType<OrigamiFieldDescriptionOptions>,
-  ): Provider {
-    return { provide: OrigamiFieldDescriptionOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Substitutes reactive Description identity.

@@ -4,12 +4,11 @@ import {
   Service,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   linkedSignal,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import { OrigamiCollectionItem, OrigamiCollectionItemOptions } from "@loozo/origami-ui/collection";
 import {
   OrigamiCollapsible,
@@ -17,7 +16,7 @@ import {
   OrigamiCollapsibleState,
 } from "@loozo/origami-ui/collapsible";
 import type { OrigamiCollapsibleHiding } from "@loozo/origami-ui/collapsible";
-import { injectDeferred, injectUniqueValue } from "@loozo/origami-ui/utils";
+import { injectDeferred, injectUniqueValue, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { AccordionContext } from "./accordion";
 
 /**
@@ -26,25 +25,13 @@ import { AccordionContext } from "./accordion";
  * item without lower Options. The lower adapters resolve it after construction, when Angular has
  * set the item's inputs.
  */
-export abstract class OrigamiAccordionItemOptions {
+export abstract class OrigamiAccordionItemOptions extends ɵReplaceableOptions {
   /** The value this item selects in its Accordion; it is also the item's Collection value. */
   abstract readonly value: Signal<string>;
   /** Blocks this item's user activation and native reveal requests, combined with the root's disabled policy. */
   abstract readonly disabled: Signal<boolean>;
   /** Collapsed hiding policy of the item's Panel; `until-found` is a progressive enhancement without a polyfill. */
   abstract readonly hiding: Signal<OrigamiCollapsibleHiding>;
-
-  /**
-   * Replaces item Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiAccordionItemOptions> | AbstractType<OrigamiAccordionItemOptions>,
-  ): Provider {
-    return { provide: OrigamiAccordionItemOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all item Options with a structurally compatible result.

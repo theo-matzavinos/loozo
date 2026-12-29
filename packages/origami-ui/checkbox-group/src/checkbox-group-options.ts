@@ -1,8 +1,12 @@
-import { forwardRef } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
+import { ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 
-/** Effective Checkbox group configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiCheckboxGroupOptions {
+/**
+ * Effective Checkbox group configuration, replaced as a whole rather than merged with unused defaults.
+ * A composer under `[formField]` that provides itself must supply the very `value` model and
+ * `disabled` input `[formField]` binds.
+ */
+export abstract class OrigamiCheckboxGroupOptions extends ɵReplaceableOptions {
   /**
    * Writable checked values; the direct directive model defaults to empty. A member's activation
    * adds its value at the end or removes it, and a Parent's adds or removes every changeable
@@ -16,20 +20,6 @@ export abstract class OrigamiCheckboxGroupOptions {
    * Every member and the Parent show it as disabled.
    */
   abstract readonly disabled: Signal<boolean>;
-
-  /**
-   * Replaces Checkbox group Options with an existing compatible concrete or abstract provider. A
-   * composer under `[formField]` that provides itself must supply the very `value` model and
-   * `disabled` input `[formField]` binds.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiCheckboxGroupOptions> | AbstractType<OrigamiCheckboxGroupOptions>,
-  ): Provider {
-    return { provide: OrigamiCheckboxGroupOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Checkbox group Options with a structurally compatible result.

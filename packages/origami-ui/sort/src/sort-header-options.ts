@@ -1,25 +1,13 @@
-import { forwardRef } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
+import { ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 
 /** Effective Sort Header configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiSortHeaderOptions {
+export abstract class OrigamiSortHeaderOptions extends ɵReplaceableOptions {
   /**
    * This column's key, required on the directive. The header is marked while it equals the
    * effective sort's `column`; keep keys unique within a table.
    */
   abstract readonly column: Signal<string>;
-
-  /**
-   * Replaces Sort Header Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiSortHeaderOptions> | AbstractType<OrigamiSortHeaderOptions>,
-  ): Provider {
-    return { provide: OrigamiSortHeaderOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Sort Header Options with a structurally compatible result.

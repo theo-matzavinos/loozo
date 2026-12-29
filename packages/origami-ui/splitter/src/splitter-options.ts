@@ -1,5 +1,5 @@
-import { forwardRef } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
+import { ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 
 /**
  * A Splitter's sizes: each panel's key (its `value`, else its `id`) mapped to its size in percent
@@ -15,7 +15,7 @@ export type OrigamiSplitterLayout = Readonly<Record<string, number>>;
 export type OrigamiSplitterOrientation = "horizontal" | "vertical";
 
 /** Effective Splitter configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiSplitterOptions {
+export abstract class OrigamiSplitterOptions extends ɵReplaceableOptions {
   /**
    * Writable layout; the direct directive model defaults to `{}`, where every panel renders its
    * `defaultSize`. Only a user's key or pointer input on a Handle writes it, one `set` per
@@ -33,18 +33,6 @@ export abstract class OrigamiSplitterOptions {
    * nonpositive step moves nothing.
    */
   abstract readonly keyboardStep: Signal<number>;
-
-  /**
-   * Replaces Splitter Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiSplitterOptions> | AbstractType<OrigamiSplitterOptions>,
-  ): Provider {
-    return { provide: OrigamiSplitterOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Splitter Options with a structurally compatible result.

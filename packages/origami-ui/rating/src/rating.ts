@@ -5,13 +5,12 @@ import {
   Service,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   model,
   signal,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
 import { outputFromObservable } from "@angular/core/rxjs-interop";
 import { FORM_FIELD } from "@angular/forms/signals";
 import type { FormValueControl } from "@angular/forms/signals";
@@ -21,11 +20,11 @@ import {
   ɵrequestSingleSelection,
 } from "@loozo/origami-ui/collection";
 import { ɵOrigamiFieldMembership } from "@loozo/origami-ui/field";
-import { injectDeferred, ɵOrigamiDescribedBy } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵOrigamiDescribedBy, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { Subject } from "rxjs";
 
 /** Effective root configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiRatingOptions {
+export abstract class OrigamiRatingOptions extends ɵReplaceableOptions {
   /**
    * Writable checked value; the direct directive model defaults to null. Null checks and fills
    * nothing; a value no item has checks nothing and fills the items at or below it. It is never
@@ -39,18 +38,6 @@ export abstract class OrigamiRatingOptions {
   abstract readonly disabled: Signal<boolean>;
   /** Whether activating the checked item clears the value to null; default false. */
   abstract readonly clearable: Signal<boolean>;
-
-  /**
-   * Replaces Rating Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiRatingOptions> | AbstractType<OrigamiRatingOptions>,
-  ): Provider {
-    return { provide: OrigamiRatingOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Rating Options with a structurally compatible result.

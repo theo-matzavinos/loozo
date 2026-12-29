@@ -1,7 +1,7 @@
-import { Directive, Service, computed, forwardRef, inject } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import { Directive, Service, computed, inject } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import { OrigamiCollection, OrigamiCollectionState } from "@loozo/origami-ui/collection";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 
 /**
  * Shared effective root configuration; deliberately contains no mode-specific selection fields.
@@ -22,20 +22,9 @@ import { injectDeferred } from "@loozo/origami-ui/utils";
  * }));
  * ```
  */
-export abstract class OrigamiAccordionOptions {
+export abstract class OrigamiAccordionOptions extends ɵReplaceableOptions {
   /** Blocks item user requests in combination with item disabled input; default false. External selection writes remain authoritative. */
   abstract readonly disabled: Signal<boolean>;
-
-  /**
-   * Replaces shared root configuration with an existing provider.
-   * @param type - Compatible concrete or abstract class supplier, allowing forward references.
-   * @returns A local provider; mode selection still comes from its own token.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiAccordionOptions> | AbstractType<OrigamiAccordionOptions>,
-  ): Provider {
-    return { provide: OrigamiAccordionOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces the entire shared configuration.

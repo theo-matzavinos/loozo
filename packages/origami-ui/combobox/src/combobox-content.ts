@@ -4,11 +4,10 @@ import {
   ElementRef,
   HostAttributeToken,
   computed,
-  forwardRef,
   inject,
   input,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import {
   OrigamiPopoverContent,
   OrigamiPopoverContentOptions,
@@ -16,14 +15,19 @@ import {
   ɵOrigamiFloating,
 } from "@loozo/origami-ui/popover";
 import type { OrigamiPopoverAlign, OrigamiPopoverSide } from "@loozo/origami-ui/popover";
-import { injectDeferred, injectUniqueId, ɵOrigamiPresentationScope } from "@loozo/origami-ui/utils";
+import {
+  injectDeferred,
+  injectUniqueId,
+  ɵOrigamiPresentationScope,
+  ɵReplaceableOptions,
+} from "@loozo/origami-ui/utils";
 import { ComboboxContext } from "./combobox-context";
 
 /**
  * Whole Content configuration, the composed Popover Content's fields: every field is required,
  * and defaults on an unused directive never repair an incomplete replacement.
  */
-export abstract class OrigamiComboboxContentOptions {
+export abstract class OrigamiComboboxContentOptions extends ɵReplaceableOptions {
   /** Effective reactive DOM ID; the input's `aria-controls` names it while Content is mounted. */
   abstract readonly id: Signal<string>;
   /** Logical main side against the input, direct default `block-end`. */
@@ -35,18 +39,6 @@ export abstract class OrigamiComboboxContentOptions {
    * reading an invalid effective value throws `RangeError`.
    */
   abstract readonly gap: Signal<number>;
-
-  /**
-   * Replaces every Content Option with an existing compatible provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class whose instances
-   *   supply all four signals; forward references are supported.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiComboboxContentOptions> | AbstractType<OrigamiComboboxContentOptions>,
-  ): Provider {
-    return { provide: OrigamiComboboxContentOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces every Content Option.

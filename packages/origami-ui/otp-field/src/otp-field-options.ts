@@ -1,11 +1,11 @@
-import { forwardRef } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
+import { ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 
 /**
  * Effective `ogOtpField` configuration, replaced as a whole rather than merged with unused
  * defaults.
  */
-export abstract class OrigamiOtpFieldOptions {
+export abstract class OrigamiOtpFieldOptions extends ɵReplaceableOptions {
   /**
    * Writable code: a string of ASCII digits, empty `""` when nothing is typed, the direct
    * directive model's default. Every edit writes a code: digits only, at most `length` of them,
@@ -28,18 +28,6 @@ export abstract class OrigamiOtpFieldOptions {
   abstract readonly disabled: Signal<boolean>;
   /** Makes the Input natively readonly, still focusable and selectable; direct default false. */
   abstract readonly readonly: Signal<boolean>;
-
-  /**
-   * Replaces OTP field Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class; forward references
-   *   are supported.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiOtpFieldOptions> | AbstractType<OrigamiOtpFieldOptions>,
-  ): Provider {
-    return { provide: OrigamiOtpFieldOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces the entire OTP field Options configuration without merging unused directive

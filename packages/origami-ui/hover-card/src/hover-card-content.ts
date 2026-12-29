@@ -5,15 +5,14 @@ import {
   PLATFORM_ID,
   Service,
   afterEveryRender,
-  forwardRef,
   inject,
   input,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import { isPlatformServer } from "@angular/common";
 import { OrigamiPopoverContent, OrigamiPopoverContentOptions } from "@loozo/origami-ui/popover";
 import { OrigamiPresenceState } from "@loozo/origami-ui/presence";
-import { injectUniqueId } from "@loozo/origami-ui/utils";
+import { injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { HoverCardContext } from "./hover-card";
 
 /** Logical main-side placement, resolved from the Trigger's writing mode and direction. */
@@ -35,7 +34,7 @@ export type OrigamiHoverCardAlign = "start" | "center" | "end";
  * }));
  * ```
  */
-export abstract class OrigamiHoverCardContentOptions {
+export abstract class OrigamiHoverCardContentOptions extends ɵReplaceableOptions {
   /** Effective reactive DOM ID of the Content element. */
   abstract readonly id: Signal<string>;
   /** Logical main side, direct default `block-end` (below the Trigger in horizontal writing). */
@@ -48,18 +47,6 @@ export abstract class OrigamiHoverCardContentOptions {
    * rather than host margins.
    */
   abstract readonly gap: Signal<number>;
-
-  /**
-   * Replaces every Content Option with an existing compatible provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class whose instances
-   *   supply all four required signals; forward references are supported.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiHoverCardContentOptions> | AbstractType<OrigamiHoverCardContentOptions>,
-  ): Provider {
-    return { provide: OrigamiHoverCardContentOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces every Content Option, without merging unused directive defaults.

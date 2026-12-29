@@ -3,23 +3,22 @@ import {
   Service,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   model,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
 import { outputFromObservable } from "@angular/core/rxjs-interop";
 import type { FormValueControl } from "@angular/forms/signals";
 import { OrigamiPopover, OrigamiPopoverOptions } from "@loozo/origami-ui/popover";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { DatePickerContext, DatePickerRootOptions } from "./date-picker-context";
 
 /**
  * Effective `ogMonthPicker` configuration, replaced as a whole rather than merged with unused
  * defaults.
  */
-export abstract class OrigamiMonthPickerOptions {
+export abstract class OrigamiMonthPickerOptions extends ɵReplaceableOptions {
   /**
    * Writable chosen month, `YYYY-MM`, or null; the direct directive model defaults to null. Only
    * a choice of a month in the bound `ogMonthCalendar` writes it, and not while readonly or
@@ -41,18 +40,6 @@ export abstract class OrigamiMonthPickerOptions {
   abstract readonly disabled: Signal<boolean>;
   /** Opens and browses the bound Calendar without choosing; default false. */
   abstract readonly readonly: Signal<boolean>;
-
-  /**
-   * Replaces Month picker Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiMonthPickerOptions> | AbstractType<OrigamiMonthPickerOptions>,
-  ): Provider {
-    return { provide: OrigamiMonthPickerOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Month picker Options with a structurally compatible result.

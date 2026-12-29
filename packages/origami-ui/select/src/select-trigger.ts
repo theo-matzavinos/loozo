@@ -5,11 +5,10 @@ import {
   HostAttributeToken,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import { ɵOrigamiFieldMembership } from "@loozo/origami-ui/field";
 import {
   OrigamiPopoverAnchor,
@@ -17,11 +16,16 @@ import {
   OrigamiPopoverTrigger,
   OrigamiPopoverTriggerOptions,
 } from "@loozo/origami-ui/popover";
-import { injectDeferred, injectUniqueId, ɵOrigamiDescribedBy } from "@loozo/origami-ui/utils";
+import {
+  injectDeferred,
+  injectUniqueId,
+  ɵOrigamiDescribedBy,
+  ɵReplaceableOptions,
+} from "@loozo/origami-ui/utils";
 import { SelectContext } from "./select-context";
 
 /** Substitutable Trigger identity and disabled policy; it supplies the composed Popover Trigger's and Anchor's Options. */
-export abstract class OrigamiSelectTriggerOptions {
+export abstract class OrigamiSelectTriggerOptions extends ɵReplaceableOptions {
   /** Effective reactive DOM ID. Generated identity is only the direct directive's default. */
   abstract readonly id: Signal<string>;
   /**
@@ -35,18 +39,6 @@ export abstract class OrigamiSelectTriggerOptions {
    * blocked, but the button's own `(click)` listeners still run. Default false.
    */
   abstract readonly focusableWhenDisabled: Signal<boolean>;
-
-  /**
-   * Replaces Trigger Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class; forward references
-   *   are supported.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiSelectTriggerOptions> | AbstractType<OrigamiSelectTriggerOptions>,
-  ): Provider {
-    return { provide: OrigamiSelectTriggerOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces the entire Trigger Options configuration without merging unused directive defaults.
