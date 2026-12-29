@@ -109,7 +109,7 @@ for (const [entrypoint, expected] of Object.entries(inventory)) {
     const options = module[optionsName];
     const source = () => options;
 
-    assert.equal(options.provideExisting(source).provide, options, optionsName);
+    assert.deepEqual(options.provideExisting(source), { provide: options, useExisting: source });
     assert.deepEqual(options.provideFactory(source), { provide: options, useFactory: source });
   }
 

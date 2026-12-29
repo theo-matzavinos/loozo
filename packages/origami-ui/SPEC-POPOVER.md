@@ -206,7 +206,7 @@ Mandatory qualification remains Chromium, Firefox and WebKit, with actual versio
 
 ## Required proof consumers
 
-- Existing root/Trigger/Anchor/Content API, direct selectors and upper consumer host-directive composition; every Options token replaced by existing and factory providers.
+- Existing root/Trigger/Anchor/Content API, direct selectors and upper consumer host-directive composition; every Options token replaced through `provideExisting`, and both provider helpers checked against the built package.
 - Dynamic logical side/alignment/gap, including LTR/RTL, differing Anchor/Content directions and the three supported writing modes; explicit library fallback ordering and partial/best-fit behavior.
 - Consumer dimensions/scrolling/transform animations remain effective; geometry does not overwrite `transform` or `z-index`. A custom `display` layout scoped to `:popover-open` does not defeat native closed display; temporary style overrides release without losing consumer bindings.
 - Document and two nested scroll ancestors, content/anchor resize, layout movement; stale async results after scroll/configuration/remount/destruction.
