@@ -1,6 +1,6 @@
 # Origami UI acceptance suite
 
-Authority: the product specifications ([SPEC.md](../../SPEC.md), [SPEC-POPOVER.md](../../SPEC-POPOVER.md)) and [`acceptance/CASES.md`](../../acceptance/CASES.md). This directory holds independent public-package checks and browser assertions; it never imports library source. The only product under test is the real built APF package, packed with `npm pack` and installed into the one consumer application.
+Authority: the product specifications ([SPEC.md](../../SPEC.md), [SPEC-POPOVER.md](../../SPEC-POPOVER.md)). This directory holds independent public-package checks and browser assertions; it never imports library source. The only product under test is the real built APF package, packed with `npm pack` and installed into the one consumer application.
 
 The consumer's authored sources are the workspace example [`examples/origami-ui`](../../../../examples/origami-ui). Acceptance never installs into the example: every sync stages its authored files into the ignored scratch consumer `packages/origami-ui/.scratch/consumer`, which has its own strict npm installation of the packed tarball. The scratch manifest is the example's with only the library reference replaced by the tarball and the workspace-only `devDependencies` and `scripts` removed.
 
@@ -112,6 +112,18 @@ ORIGAMI_MATRIX_TARGET=development-incremental pnpm run acceptance:test --project
 ```
 
 It skips every static and calibration step, so it is iteration feedback only.
+
+## Case ids
+
+A test's title starts with its case ids, such as `N10`: the primitive's letters, then a number. Several tests can share an id, and a test can prove several. Select a primitive's cases across every spec with `-g`:
+
+```sh
+pnpm run test:focus -g '\bN\d+\b'
+```
+
+The letters are the ones in [SPEC.md](../../SPEC.md)'s section headings, plus `SW`, `CM` and `SI`: `O` Options and `hostDirectives` composition, `I` Utilities and identity, `C` Collection, `R` Presence, `L` Collapsible, `A` Accordion, `V` Popover, `G` Toggle, `S` Tabs, `U` ToggleGroup, `K` Toolbar, `Q` RadioGroup, `SI` Selection indicator, `F` Button, `N` Tooltip, `M` Field, `J` Checkbox, `W` Switch, `Y` Dialog, `SW` Swipe handle, `Z` Select, `CA` Calendar, `DF` Date field, `MN` Menu, `CM` Context menu, `DP` Date picker, `TO` Toast, `SL` Slider, `NF` Number field, `CB` Combobox, `OT` OTP field, `FF` File field, `PR` Progress, `AV` Avatar, `SA` Scroll area, `ME` Meter, `QF` Query field, `PG` Pagination, `MB` Menubar, `SP` Stepper, `TC` Table of contents, `SH` Sort, `FS` Fieldset, `CG` Checkbox group, `PW` Password field, `RT` Rating, `HC` Hover card, `TR` Tree, `AC` Autocomplete, `NV` Navigation menu, `CP` Color, `SR` Splitter, `CR` Carousel, `DN` Reorder list, `H` SSR and hydration.
+
+The Node checks' `P1` is the package inventory, `P2` the public types and `D1` the TSDoc. `docs-checks.mjs` proves only that every public declaration and member has a comment and that packaging kept it. Before a release, a person also checks that each comment says more than the name does. A missing or stripped comment blocks the release.
 
 ## Red controls: `pnpm run test:controls`
 

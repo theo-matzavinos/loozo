@@ -4,15 +4,15 @@ The Angular SSR application that [`@loozo/origami-ui`](../../packages/origami-ui
 
 It isn't a demo or a starter. Each route is a fixture for a group of acceptance cases, with test IDs and deliberately unusual setups such as nested owners, failing parts and reordered hydration. For usage examples, read the package README.
 
-| Path                                   | Contents                                                                                                  |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `src/routes.ts`, `src/routes.eager.ts` | One lazy route per fixture page, for the incremental and the eager builds                                 |
-| `src/shared-routes.ts`                 | The pages both builds load the same way                                                                   |
-| `src/fixtures/`                        | The fixtures, plus `server-*.ts` fixtures that only the Node SSR checks compile                           |
-| `src/fixtures/seeds/`                  | The handwritten consumers that [the acceptance cases](../../packages/origami-ui/acceptance/CASES.md) name |
-| `src/app-config.ts`                    | Incremental hydration, the default                                                                        |
-| `src/app-config.eager.ts`              | Eager hydration with event replay, swapped in by the `*-eager` build configurations                       |
-| `src/server.ts`, `src/main.server.ts`  | The Express SSR server and server bootstrap                                                               |
+| Path                                   | Contents                                                                            |
+| -------------------------------------- | ----------------------------------------------------------------------------------- |
+| `src/routes.ts`, `src/routes.eager.ts` | One lazy route per fixture page, for the incremental and the eager builds           |
+| `src/shared-routes.ts`                 | The pages both builds load the same way                                             |
+| `src/fixtures/`                        | The fixtures, plus `server-*.ts` fixtures that only the Node SSR checks compile     |
+| `src/fixtures/seeds/`                  | The handwritten consumers on the core, composition and hydration pages              |
+| `src/app-config.ts`                    | Incremental hydration, the default                                                  |
+| `src/app-config.eager.ts`              | Eager hydration with event replay, swapped in by the `*-eager` build configurations |
+| `src/server.ts`, `src/main.server.ts`  | The Express SSR server and server bootstrap                                         |
 
 ## Serving it
 
