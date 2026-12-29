@@ -549,19 +549,14 @@ export const routes: Routes = [${children.map((child) => record(child, file)).jo
   }
 
   const valueCopies = new Set(read);
+  const named = new Set<Declaration>();
 
-  // Only RouteTypes reads a type-only copy, and it names primary-outlet routes alone.
+  // Collect the imports RouteTypes needs beyond the root records' runtime imports.
   for (const declaration of primary) {
     if (!valueCopies.has(declaration)) {
       routes.push(copyImport(routesFile, declaration, true));
     }
-  }
 
-  // A `..` winner that only RouteTypes names, because its origin's record lives in a children
-  // table, is a type import here.
-  const named = new Set<Declaration>();
-
-  for (const declaration of primary) {
     const winner = winners.get(declaration);
 
     if (winner && !destinations.has(winner)) {
