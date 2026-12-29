@@ -41,8 +41,12 @@
  * links remain valid"; §11 "Ownership and filesystem effects", "Angular build/serve entry points
  * and CI"; §12; Launch SPEC "Generation and builders"; ADR 0007).
  *
- * How the oracle knows: the driver lists the directories with `walk`, plans with `planOutputs`
- * with the inventory and globals each generator passes, and publishes, then records the refusal,
+ * The driver walks the scan and output directories. Both generators give `planOutputs` the
+ * desired files, output directory and scan inventory. The planner selects the global filenames
+ * for the mode. In Launch mode the driver also mixes output paths into the inventory to check
+ * that cleanup leaves route copies under the output directory alone.
+ *
+ * The driver calls `publish` after planning succeeds. It records the refusal,
  * the check's message, the stopped pass's writes and every entry in the workspace, found without
  * following a link: its kind, and a file's bytes and whether its modification time is still the
  * one the history set. It finds the paths a message names by their full spelling, and the drift

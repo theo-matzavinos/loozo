@@ -14,9 +14,9 @@
  * simulated, Windows' (ENOENT where POSIX reports ENOTDIR below a regular file) or EACCES for
  * every path below `.b`.
  *
- * A slot is a file location at a generated name: each of the nine names directly in the output
+ * A slot is a file location at a generated name: each of the ten names directly in the output
  * directory and in `generated/nested` (where another application's output may stand), the three
- * per-route names in every record directory, and the other six names in `a`. §11 lists some of
+ * per-route names in every record directory, and the other seven names in `a`. §11 lists some of
  * those locations for some names in each mode; a marked file at any other is someone else's. A
  * slot is absent, a directory, a symbolic link to a file outside the workspace, or a file
  * labelled by where its ownership marker sits and what surrounds it, with non-ASCII text in its
@@ -27,8 +27,7 @@
  * The model reads only those labels and the documented markers (SPEC §11 "Ownership and
  * filesystem effects", §12 "Editable filesystem definitions", Launch SPEC "Generation and
  * builders"). It never asks production which file is owned. The driver lists the two
- * directories with `walk`, as discovery and both generators do, plans with `planOutputs` with
- * the inventory and globals the Router's `generate` or Launch's `runGeneration` passes, and
+ * directories with `walk`, plans with `planOutputs` and
  * publishes with `publish`, observing every refusal, the paths a report names and the disk: every
  * entry in the workspace, found without following a link, with its kind, and a file's bytes and
  * whether its modification time is still the one the history set.
@@ -57,6 +56,7 @@ const routerMarker = (name: string) => `// @loozo/angular-router routegen: owned
 const launchMarker = (name: string) => `// @loozo/angular-launch: owned ${name}`;
 const launchNames = [
   "server.generated.ts",
+  "ssr.generated.ts",
   "redirects.generated.ts",
   "rpc.generated.ts",
   "context.generated.d.ts",
@@ -81,6 +81,7 @@ const generatedNames = [
   "routes.generated.ts",
   "destinations.generated.ts",
   "server.generated.ts",
+  "ssr.generated.ts",
   "redirects.generated.ts",
   "context.generated.d.ts",
   "rpc.generated.ts",
@@ -234,7 +235,9 @@ export function resolveHistory(history: FilesHistory): FilesPlan {
       (slot.place === "output" &&
         (slot.name === "routes.generated.ts" ||
           (history.mode === "router-and-launch" &&
-            (slot.name === "server.generated.ts" || slot.name === "redirects.generated.ts"))));
+            (slot.name === "server.generated.ts" ||
+              slot.name === "ssr.generated.ts" ||
+              slot.name === "redirects.generated.ts"))));
     let content = drawn.content;
 
     const isGone =
@@ -414,6 +417,7 @@ export function listed(slot: Slot, mode: FilesPlan["mode"]): boolean {
       slot.name === "destinations.generated.ts" ||
       (isLaunch &&
         (slot.name === "server.generated.ts" ||
+          slot.name === "ssr.generated.ts" ||
           slot.name === "redirects.generated.ts" ||
           slot.name === "context.generated.d.ts"))
     );
@@ -951,28 +955,22 @@ export async function drive(
       }
     }
 
-    const isLaunch = plan.mode === "router-and-launch";
-    // The globals each generator passes: the Router's generate, and Launch's runGeneration.
-    let globals = [native(`${output}/routes.generated.ts`)];
-
-    if (isLaunch) {
-      globals = [
-        "routes.generated.ts",
-        "server.generated.ts",
-        "redirects.generated.ts",
-        "context.generated.d.ts",
-      ].map((name) => native(`${output}/${name}`));
-    }
-
     async function plan_() {
       const discovered = await walk(native(scan));
       const outputs = await walk(native(output));
+      const outputDirectory = native(output);
 
-      if (isLaunch) {
-        return planOutputs(desired, [...discovered, ...outputs], globals, "router-and-launch");
+      // Both generators pass only the scan. Also exercise the planner's exclusion of
+      // output paths by mixing the two inventories in the Launch histories.
+      if (plan.mode === "router-and-launch") {
+        return planOutputs(
+          desired,
+          { output: outputDirectory, encountered: [...discovered, ...outputs] },
+          "router-and-launch",
+        );
       }
 
-      return planOutputs(desired, discovered, globals);
+      return planOutputs(desired, { output: outputDirectory, encountered: discovered });
     }
 
     let planned;

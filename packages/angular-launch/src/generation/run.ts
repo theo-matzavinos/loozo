@@ -902,18 +902,7 @@ async function generateLocked(
   // Refuses links and special files below the output directory; the plan needs none of its paths.
   await walk(sources.output);
 
-  // context.generated.d.ts is a retired output. The router's retired marker for it is what
-  // finds a marked leftover in the output directory and deletes it; listing it here keeps its
-  // location in the plan's set of owned outputs. redirects.generated.ts is listed so turning
-  // translateSegments off removes it as stale.
-  const globals = [
-    "routes.generated.ts",
-    "server.generated.ts",
-    "ssr.generated.ts",
-    "redirects.generated.ts",
-    "context.generated.d.ts",
-  ].map((name) => resolve(sources.output, name));
-  const plan = await planOutputs(desired, sources.encountered, globals, "router-and-launch");
+  const plan = await planOutputs(desired, sources, "router-and-launch");
   const validation = createValidationProgram(sources, desired, plan.stale, compiler?.overlay);
 
   await validateRoutes(sources, desired, validation, compiler?.routerAnchor);

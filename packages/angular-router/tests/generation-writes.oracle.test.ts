@@ -384,11 +384,28 @@ oracleProperty({
             mode: "router-and-launch",
             slots: [
               slot(`${output}/server.generated.ts`, "crlf", true),
+              slot(`${output}/ssr.generated.ts`, "absent", true),
               slot(`${output}/redirects.generated.ts`, "trailing", true),
               slot(`${output}/rpc.generated.ts`, "current", false),
               slot(`${output}/route.generated.ts`, "current", false),
               slot(`${scan}/a/rpc.generated.ts`, "current", false),
               slot(`${scan}/.b/route.generated.ts`, "flipped", true),
+            ],
+          }),
+      },
+      {
+        name: "a Launch write that removes stale global outputs",
+        enters: ["Launch mode", "deletes a stale output"],
+        build: (h: FilesHistory): FilesHistory =>
+          write(h, {
+            mode: "router-and-launch",
+            slots: [
+              slot(`${output}/server.generated.ts`, "current", false),
+              slot(`${output}/ssr.generated.ts`, "current", false),
+              slot(`${output}/redirects.generated.ts`, "current", false),
+              slot(`${output}/context.generated.d.ts`, "current", false),
+              slot(`${output}/nested/ssr.generated.ts`, "current", false),
+              slot(`${scan}/a/ssr.generated.ts`, "current", false),
             ],
           }),
       },

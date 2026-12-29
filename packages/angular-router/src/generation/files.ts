@@ -305,27 +305,28 @@ export interface OutputPlan {
 
 export async function planOutputs(
   desired: ReadonlyMap<string, string>,
-  encountered: readonly string[],
-  globals: readonly string[],
+  sources: { output: string; encountered: readonly string[] },
   mode?: "router-and-launch",
 ): Promise<OutputPlan> {
+  const { output, encountered } = sources;
   const changed: string[] = [];
   const missing: string[] = [];
   const stale: string[] = [];
-  const outputDirectories = [...new Set(globals.map((path) => dirname(path)))];
-  const retired = new Set<string>();
+  const retired = new Set(Object.keys(retiredMarkers).map((name) => resolve(output, name)));
+  const possible = new Set([...desired.keys(), resolve(output, "routes.generated.ts"), ...retired]);
 
-  for (const directory of outputDirectories) {
-    for (const name of Object.keys(retiredMarkers)) {
-      retired.add(resolve(directory, name));
-    }
+  const isLaunch = mode === "router-and-launch";
+
+  if (isLaunch) {
+    possible.add(resolve(output, "server.generated.ts"));
+    possible.add(resolve(output, "ssr.generated.ts"));
+    possible.add(resolve(output, "redirects.generated.ts"));
+    possible.add(resolve(output, "context.generated.d.ts"));
   }
 
-  const possible = new Set([...desired.keys(), ...globals, ...retired]);
   // A candidate's name and location already say which generator owns it, so one table serves
   // both modes: Router mode never meets a Launch name below.
   const ownership: Record<string, string> = { ...markers, ...retiredMarkers, ...launchMarkers };
-  const isLaunch = mode === "router-and-launch";
 
   // Cleanup reaches only the locations §11 lists: the global and retired outputs directly in the
   // output directory, added above, and the per-route files and Launch's retired rpc.generated.ts
@@ -335,7 +336,7 @@ export async function planOutputs(
     const name = path.slice(path.lastIndexOf(sep) + 1);
     const isRouteFile = colocatedFiles.has(name) || (isLaunch && name === "rpc.generated.ts");
 
-    if (isRouteFile && !outputDirectories.some((directory) => contains(directory, path))) {
+    if (isRouteFile && !contains(output, path)) {
       possible.add(path);
     }
   }
