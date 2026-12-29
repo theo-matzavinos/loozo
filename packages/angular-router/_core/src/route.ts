@@ -794,12 +794,15 @@ export function declareRoute(
  * record, frozen, and the copy offers no contributed step.
  */
 export function copyRoute(
-  runtime: RuntimeExtension<ExtensionSpec> | undefined,
   destination: unknown,
   parent: unknown,
-  own?: unknown,
+  extension?: {
+    runtime: RuntimeExtension<ExtensionSpec>;
+    own?: unknown;
+  },
 ): AnyRoute {
   const record = destinationRecord(destination);
+  const own = extension?.own;
   let ownRecord: ContributionRecord | undefined;
 
   if (own !== undefined) {
@@ -836,7 +839,7 @@ export function copyRoute(
   };
 
   return start(
-    runtime,
+    extension?.runtime,
     record.path,
     {
       ...record.url,

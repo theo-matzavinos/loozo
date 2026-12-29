@@ -811,17 +811,17 @@ export function routeOf<
 >(factory: typeof defineRoute, destination: D, parent?: Parent): CopyOf<D, Parent, NoExtension>;
 
 export function routeOf(factory: unknown, destination: unknown, parent?: unknown): AnyRoute {
-  let runtime: RuntimeExtension<ExtensionSpec> | undefined;
-
-  if (factory !== defineRoute) {
-    runtime = factories.get(factory as object);
-
-    if (!runtime) {
-      throw new TypeError("Expected a route factory");
-    }
+  if (factory === defineRoute) {
+    return copyRoute(destination, parent);
   }
 
-  return copyRoute(runtime, destination, parent);
+  const runtime = factories.get(factory as object);
+
+  if (!runtime) {
+    throw new TypeError("Expected a route factory");
+  }
+
+  return copyRoute(destination, parent, { runtime });
 }
 
 /**
@@ -907,6 +907,6 @@ export function authoredRouteOf<Authored>(): <
       throw new TypeError("Expected a route factory");
     }
 
-    return copyRoute(runtime, destination, parent, own) as never;
+    return copyRoute(destination, parent, { runtime, own }) as never;
   };
 }
