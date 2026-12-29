@@ -78,11 +78,11 @@ type IsUnion<Value, Whole = Value> = Value extends unknown
 // Own-route records are single object types, not intersections, so a bare
 // string cannot match through String's own `search` method (see UrlValues).
 interface PathlessOwnLink<Search, Fragment> extends PathlessUrlValues<Search, Fragment> {
-  /** Omitted: this exact declaration, not its pathless winner. */
+  /** Omit `to` or pass `undefined` to target this exact declaration, not its pathless winner. */
   readonly to?: undefined;
 }
 interface PathOwnLink<Params, Search, Fragment> extends PathUrlValues<Params, Search, Fragment> {
-  /** Omitted: this exact declaration, not its pathless winner. */
+  /** Omit `to` or pass `undefined` to target this exact declaration, not its pathless winner. */
   readonly to?: undefined;
 }
 interface PathlessOwnNavigation<Search, Fragment>
@@ -115,7 +115,7 @@ interface CloseValues {
   readonly fragment?: never;
 }
 interface OwnClose extends CloseValues {
-  /** Omitted: the branch this declaration renders in. */
+  /** Omit `to` or pass `undefined` to close the branch this declaration renders in. */
   readonly to?: undefined;
 }
 interface OwnCloseNavigation extends OwnClose, NavigationBehaviorOptions {}
@@ -219,7 +219,7 @@ export interface DestinationNavigation {
  * rejects a value it accepted while matching, a programming error.
  *
  * `link` and `navigate` take one target record. Its `to` selects the
- * destination: omitted for this exact declaration, not its pathless winner;
+ * destination: omit it or pass `undefined` for this exact declaration, not its pathless winner;
  * `..` for the parent route, the nearest ancestor with a shorter path or the
  * root for a top-level route (inside a named outlet, the nearest such ancestor
  * in the branch; a branch root has none), as generation resolved it; or a genuine
@@ -242,10 +242,13 @@ export interface DestinationNavigation {
  * groups separate. Angular loses the path in the href and can lose an outlet
  * on reload. Call `link` where it renders (a template or a `computed`), so it
  * follows commits. A link stored once keeps the branches open when it ran.
- * `createUrl` builds the exact URL instead. For
- * `navigate`, the record's other keys are Angular's `NavigationBehaviorOptions`,
- * passed to `Router.navigateByUrl` as given; `link` takes none, so set them on
- * RouterLink.
+ * `createUrl` builds the exact URL instead.
+ *
+ * `link` and `navigate` read only the target's own enumerable string keys.
+ * After reading the route fields, `navigate` passes the remaining entries to
+ * `Router.navigateByUrl` as `NavigationBehaviorOptions`. With `link`, use supported
+ * RouterLink inputs such as `replaceUrl` and `state`. For per-call
+ * `onSameUrlNavigation`, use `navigate`.
  *
  * @typeParam Target - The bound declaration's schema.
  * @typeParam Parent - The `..` target's destination, or never when there is none.
@@ -282,7 +285,7 @@ export interface RouteHandle<
   /**
    * Creates a UrlTree for this exact declaration, not its pathless winner, composed with the current URL, without navigating.
    *
-   * @param target - No `to`, and this declaration's explicit params/search and optional own fragment; params only in a named outlet.
+   * @param target - Omit `to` or pass `to: undefined`. Supply this declaration's explicit params/search and optional own fragment (params only in a named outlet).
    * @returns A UrlTree for Angular RouterLink.
    * @throws Synchronous URL validation, encoding or stringifier failures, or a behavior option, before Angular.
    */
@@ -303,7 +306,7 @@ export interface RouteHandle<
   /**
    * Creates a UrlTree of the current URL without the named-outlet branch this declaration renders in.
    *
-   * @param target - `close: true` and no URL values; only in a named outlet.
+   * @param target - Omit `to` or pass `to: undefined`. Use `close: true` and no URL values; only in a named outlet.
    * @returns A UrlTree equal to the current URL when the branch isn't open.
    * @throws Synchronously for URL values or a behavior option.
    */
@@ -311,7 +314,7 @@ export interface RouteHandle<
   /**
    * Navigates to this exact declaration, not its pathless winner, composed with the current URL, via Router.navigateByUrl.
    *
-   * @param target - No `to`; this declaration's explicit params/search and optional own fragment (params only in a named outlet); and Angular's navigation behavior options.
+   * @param target - Omit `to` or pass `to: undefined`. Supply this declaration's explicit params/search and optional own fragment (params only in a named outlet) and any Angular navigation behavior options.
    * @returns Angular's identical Promise; Angular owns skips, redirects and failures.
    * @throws Synchronous URL validation, encoding or stringifier failures before Angular.
    */
@@ -335,7 +338,7 @@ export interface RouteHandle<
   /**
    * Closes the whole named-outlet branch this declaration renders in.
    *
-   * @param target - `close: true`, no URL values, and Angular's navigation behavior options; only in a named outlet.
+   * @param target - Omit `to` or pass `to: undefined`. Use `close: true`, no URL values, and Angular's navigation behavior options; only in a named outlet.
    * @returns Angular's identical Router.navigateByUrl Promise. If the branch is absent at its
    * anchor, a readable URL stays the same. Angular decides whether to skip the navigation.
    * @throws Synchronously for URL values.
