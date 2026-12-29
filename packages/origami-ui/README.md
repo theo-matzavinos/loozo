@@ -137,7 +137,7 @@ Explicit and static `id` bindings always take precedence over generated ones.
 
 - [SPEC.md](SPEC.md): the product contract.
 - [SPEC-POPOVER.md](SPEC-POPOVER.md): the Popover design.
-- [acceptance/](acceptance/): case definitions (`CASES.md`) and public type checks.
+- [acceptance/types.ts](acceptance/types.ts): the public type checks.
 - [`examples/origami-ui`](../../examples/origami-ui/): the consumer application the acceptance suite runs.
 - [PROVENANCE.md](PROVENANCE.md): where this package came from.
 - [bench/README.md](bench/README.md): the build bench, such as each primitive's initial-bundle cost.

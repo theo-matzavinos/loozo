@@ -16,7 +16,6 @@ export default defineConfig({
       "packages/angular-router/snippets/**/*.generated.ts",
       "packages/origami-ui/SPEC.md",
       "packages/origami-ui/SPEC-POPOVER.md",
-      "packages/origami-ui/acceptance/CASES.md",
       "packages/origami-ui/acceptance/types.ts",
     ],
   },

@@ -3445,7 +3445,7 @@ Use supported Angular APIs. No contract requiring application code to consume pr
 
 ## 57. Acceptance structure [T]
 
-This is the public-contract coverage map. Case definitions live in [acceptance/CASES.md](acceptance/CASES.md) and handwritten consumers in [`examples/origami-ui`](../../examples/origami-ui/README.md); [tests/acceptance](tests/acceptance/README.md) executes them against the packed package. 0.0.1 passed the full gate at `bcbe20c` (2,928/2,928 across Chromium/Firefox/WebKit × development/production × eager/incremental hydration). Releases qualify on the full `test:full` matrix: all 24 projects, three engines × development/production × eager/incremental hydration × both motion preferences, with reduced motion on the Presence specs only. Commits run the commit tier, which runs each runtime, hydration and motion axis only where it reaches the library; it is not release evidence.
+This is the public-contract coverage map. The cases are the tests in [tests/acceptance](tests/acceptance/README.md), which run the handwritten consumers in [`examples/origami-ui`](../../examples/origami-ui/README.md) against the packed package. 0.0.1 passed the full gate at `bcbe20c` (2,928/2,928 across Chromium/Firefox/WebKit × development/production × eager/incremental hydration). Releases qualify on the full `test:full` matrix: all 24 projects, three engines × development/production × eager/incremental hydration × both motion preferences, with reduced motion on the Presence specs only. Commits run the commit tier, which runs each runtime, hydration and motion axis only where it reaches the library; it is not release evidence.
 
 | Group         | Observable proof                                                                                                                                                            |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -3564,7 +3564,7 @@ A new primitive ships with:
 - A `<primitive>/README.md` with its usage, linked from the package README's entry-point table.
 - SSR plus eager and incremental hydration per section 56.
 - Chromium, Firefox and WebKit qualification in development and production.
-- Acceptance cases in [acceptance/CASES.md](acceptance/CASES.md), a group in section 57's coverage map and assertions in the acceptance gate.
+- Acceptance tests in [tests/acceptance](tests/acceptance/README.md) with the primitive's letters in their titles, and a group in section 57's coverage map. In a browser, the tests replace every Options token with ordinary signals, through either provider helper.
 - A design map in `<primitive>/DESIGN.md`, approved by loozo before implementation and checked against the code before sign-off. It records ownership and read timing only:
   - who owns each fact the primitive depends on, and who reads it;
   - each read that can run before the state it needs is ready, or whose result needs explaining (registration, mounting, hydration, replay): the reader, the lifecycle phase (construction, render, after render, event), the platform, and what the reader gets. Leave out a read that is simply safe, such as a part's own inputs, an ancestor's, or live state in an event handler;
