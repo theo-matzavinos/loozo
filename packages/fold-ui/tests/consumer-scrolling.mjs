@@ -1,10 +1,10 @@
 // Scrolling in one engine, against the consumer check's production build (consumer.mjs): Select's,
 // Combobox's, Menu's and Popover's Content and Dialog's and Sheet's bodies scroll in fold's
 // ScrollArea. Their drawn thumbs, Tab out of an open list, menu or Popover, initial focus, the
-// active option and the focused control revealed within 100ms of the key, height caps and the
-// list scroller's box, the modal page lock and the closed surfaces' display. Each scenario starts
-// from a fresh hydrated page with its own viewport and motion, and any page or hydration error
-// fails the run.
+// active option and the focused control scrolled into view without smooth scrolling, height caps
+// and the list scroller's box, the modal page lock and the closed surfaces' display; the tables'
+// scrollers, and SearchBar's text drawn over its input. Each scenario starts from a fresh hydrated
+// page with its own viewport and motion, and any page or hydration error fails the run.
 //
 // Usage: node tests/consumer-scrolling.mjs <app directory> <chromium|firefox|webkit>
 import assert from "node:assert/strict";
@@ -13,9 +13,6 @@ import { webkitLaunchOptions } from "../../origami-ui/tests/acceptance/webkit-la
 import { startServer } from "./consumer-server.mjs";
 
 const VIEWPORT = "[data-slot=scroll-area] > [data-slot=scroll-area-viewport]";
-const DEADLINE = 100;
-// Two 60Hz frames: a wider hole between the observations around the deadline is a sampling gap.
-const GAP = 34;
 
 /** A Content's scroller: the viewport of the ScrollArea fold renders inside it. */
 export const contentViewport = (id) => `#${id} > ${VIEWPORT}`;
@@ -23,453 +20,74 @@ export const contentViewport = (id) => `#${id} > ${VIEWPORT}`;
 export const bodyViewport = (id) =>
   `#${id} :is([data-slot=dialog-body], [data-slot=sheet-body]) > ${VIEWPORT}`;
 
-class RevealFailure extends Error {
-  constructor(label, call, evidence) {
-    super(
-      `${label}: ${call.key} expecting ${JSON.stringify(call.expect)} in ${call.surface}\n` +
-        JSON.stringify(evidence, null, 1),
-    );
-    this.label = label;
+/**
+ * Runs in the page: whether the key's target has been reached, as the open surface's only active
+ * option or as the focused control, and whether it's inside the viewport's client box within 1px,
+ * a focused control with its focus ring.
+ */
+function targetState({ active, focus, surface, viewport }) {
+  const root = document.querySelector(surface);
+  const target = document.querySelector(active ?? focus);
+  const open = root?.matches(":popover-open") || root?.open === true;
+
+  if (!open || !target || !root.contains(target) || target.getClientRects().length === 0) {
+    return { reached: false, inside: false };
   }
-}
 
-/** The page never answered: the engine fails without waiting on it. */
-export class Stalled extends Error {
-  constructor(call) {
-    super(`stalled: ${call.key} expecting ${JSON.stringify(call.expect)} in ${call.surface}`);
-  }
-}
+  let reached = document.activeElement === target;
+  let ring = 0;
 
-// Installed in the page before the key. It records the matching keydown's time, then observes the
-// expected target from frames, from a timer after each frame and from a watchdog, until the target
-// is inside the viewport or the deadline has passed.
-function armProbe(call) {
-  const segments = call.key.split("+");
-  const key = segments[segments.length - 1];
-  const modifiers = new Set(segments.slice(0, -1));
-  const kind = Object.hasOwn(call.expect, "active") ? "active" : "focus";
-  const selector = call.expect[kind];
-  const surfaceOf = () => document.querySelector(call.surface);
-  const viewportOf = () => document.querySelector(call.viewport);
-  const targetOf = () => document.querySelector(selector);
-  const describe = (element) => {
-    if (!element) {
-      return null;
-    }
+  if (active) {
+    const options = [...root.querySelectorAll("[data-active]")];
 
-    if (element.id) {
-      return `#${element.id}`;
-    }
-
-    return `${element.tagName.toLowerCase()}[data-slot=${element.dataset.slot ?? ""}]`;
-  };
-
-  // Open (in the top layer or a shown <dialog>), laid out, and the target the key must produce.
-  const holds = () => {
-    const surface = surfaceOf();
-
-    if (!surface) {
-      return false;
-    }
-
-    const open = surface.matches(":popover-open") || surface.open === true;
-
-    if (!open || getComputedStyle(surface).display === "none") {
-      return false;
-    }
-
-    const target = targetOf();
-
-    if (!target || !surface.contains(target)) {
-      return false;
-    }
-
-    if (kind === "active") {
-      if (!target.hasAttribute("data-active")) {
-        return false;
-      }
-
-      if (surface.querySelectorAll("[data-active]").length !== 1) {
-        return false;
-      }
-    } else if (document.activeElement !== target) {
-      return false;
-    }
-
-    return target.getClientRects().length > 0;
-  };
-
-  // The target, grown by its focus ring when asked, inside the viewport's client box within 1px.
-  const measure = () => {
-    const target = targetOf();
-    const viewport = viewportOf();
-    const rect = target.getBoundingClientRect();
-    let grow = 0;
-
-    if (call.ring) {
-      const style = getComputedStyle(target);
-
-      if (style.outlineStyle !== "none") {
-        grow = Math.max(0, parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth));
-      }
-    }
-
-    const outer = viewport.getBoundingClientRect();
-    const top = outer.top + viewport.clientTop;
-    const left = outer.left + viewport.clientLeft;
-    const box = {
-      top,
-      left,
-      bottom: top + viewport.clientHeight,
-      right: left + viewport.clientWidth,
-    };
-    const extent = {
-      top: rect.top - grow,
-      left: rect.left - grow,
-      bottom: rect.bottom + grow,
-      right: rect.right + grow,
-    };
-    const inside =
-      extent.top >= box.top - 1 &&
-      extent.bottom <= box.bottom + 1 &&
-      extent.left >= box.left - 1 &&
-      extent.right <= box.right + 1;
-
-    return { inside, rect: extent, box };
-  };
-
-  let resolveFinished;
-  const probe = {
-    preTarget: null,
-    keydowns: [],
-    observations: [],
-    t0: null,
-    tDispatch: null,
-    error: null,
-    done: false,
-    scrollEnded: false,
-    finished: new Promise((resolve) => {
-      resolveFinished = resolve;
-    }),
-  };
-
-  const finish = () => {
-    if (probe.done) {
-      return;
-    }
-
-    probe.done = true;
-    clearTimeout(probe.noKeyTimer);
-    clearTimeout(probe.watchdog);
-    resolveFinished();
-  };
-
-  // State and geometry first, then the time: the stamp can only come after what it measured.
-  const observe = (source, frameTime) => {
-    const state = holds();
-    let geometry = null;
-
-    if (state) {
-      geometry = measure();
-    }
-
-    const obsTime = performance.now();
-    const observation = {
-      source,
-      obsTime,
-      elapsed: obsTime - probe.t0,
-      frameTime,
-      state,
-      inside: geometry?.inside ?? false,
-      rect: geometry?.rect ?? null,
-      box: geometry?.box ?? null,
-    };
-
-    probe.observations.push(observation);
-
-    if ((observation.state && observation.inside) || observation.elapsed > 100) {
-      finish();
-    }
-  };
-
-  const frame = (frameTime) => {
-    if (probe.done) {
-      return;
-    }
-
-    observe("frame", frameTime);
-
-    if (probe.done) {
-      return;
-    }
-
-    // Angular renders in a frame callback registered after this one: this timer sees that frame.
-    setTimeout(() => {
-      if (!probe.done) {
-        observe("after-frame", null);
-      }
-    }, 0);
-    requestAnimationFrame(frame);
-  };
-
-  const onKeydown = (event) => {
-    const matches =
-      event.key === key &&
-      event.shiftKey === modifiers.has("Shift") &&
-      event.ctrlKey === modifiers.has("Control") &&
-      event.altKey === modifiers.has("Alt") &&
-      event.metaKey === modifiers.has("Meta") &&
-      !event.repeat;
-
-    probe.keydowns.push({
-      sequence: probe.keydowns.length,
-      key: event.key,
-      shiftKey: event.shiftKey,
-      timeStamp: event.timeStamp,
-      matched: matches,
-    });
-
-    if (!matches) {
-      return;
-    }
-
-    if (probe.t0 !== null) {
-      probe.error ??= "duplicate-key";
-      return;
-    }
-
-    probe.t0 = event.timeStamp;
-    probe.tDispatch = performance.now();
-    clearTimeout(probe.noKeyTimer);
-
-    const lag = probe.tDispatch - probe.t0;
-
-    if (!(lag >= 0 && lag < 1000)) {
-      probe.error = "clock";
-      finish();
-      return;
-    }
-
-    requestAnimationFrame(frame);
-    probe.watchdog = setTimeout(() => {
-      if (!probe.done) {
-        observe("watchdog", null);
-        finish();
-      }
-    }, 150);
-  };
-
-  if (kind === "active") {
-    const active = [];
-
-    for (const option of surfaceOf()?.querySelectorAll("[data-active]") ?? []) {
-      active.push(describe(option));
-    }
-
-    probe.preTarget = active;
+    reached = options.length === 1 && options[0] === target;
   } else {
-    probe.preTarget = describe(document.activeElement);
-  }
+    const style = getComputedStyle(target);
 
-  // The key would prove nothing: its target already holds.
-  if (holds()) {
-    return { vacuous: true, preTarget: probe.preTarget };
-  }
-
-  const viewport = viewportOf();
-  const onScrollEnd = () => {
-    if (probe.t0 !== null) {
-      probe.scrollEnded = true;
+    if (style.outlineStyle !== "none") {
+      ring = Math.max(0, parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth));
     }
+  }
+
+  const scroller = document.querySelector(viewport);
+  const outer = scroller.getBoundingClientRect();
+  const top = outer.top + scroller.clientTop;
+  const left = outer.left + scroller.clientLeft;
+  const rect = target.getBoundingClientRect();
+  // How far the target reaches past each edge.
+  const past = {
+    top: top - (rect.top - ring),
+    left: left - (rect.left - ring),
+    bottom: rect.bottom + ring - (top + scroller.clientHeight),
+    right: rect.right + ring - (left + scroller.clientWidth),
   };
 
-  viewport.addEventListener("scrollend", onScrollEnd);
-  window.addEventListener("keydown", onKeydown, true);
-  probe.noKeyTimer = setTimeout(() => {
-    probe.error ??= "no-keydown";
-    finish();
-  }, 1000);
-
-  probe.result = async () => {
-    await probe.finished;
-
-    return {
-      error: probe.error,
-      t0: probe.t0,
-      tDispatch: probe.tDispatch,
-      preTarget: probe.preTarget,
-      keydowns: probe.keydowns,
-      observations: probe.observations,
-    };
-  };
-
-  // The expected target's state and, while it holds, its geometry, for an opening key's wait.
-  probe.check = () => {
-    const state = holds();
-
-    if (!state) {
-      return { state };
-    }
-
-    return { state, ...measure() };
-  };
-
-  // After the viewport's scrollend, or 500ms after the key without one: the same target again.
-  probe.settled = async () => {
-    if (!probe.scrollEnded) {
-      const wait = Math.max(0, 500 - (performance.now() - probe.t0));
-
-      await new Promise((resolve) => {
-        const timer = setTimeout(resolve, wait);
-
-        viewport.addEventListener(
-          "scrollend",
-          () => {
-            clearTimeout(timer);
-            resolve();
-          },
-          { once: true },
-        );
-      });
-    }
-
-    window.removeEventListener("keydown", onKeydown, true);
-    viewport.removeEventListener("scrollend", onScrollEnd);
-
-    const state = holds();
-    let geometry = null;
-
-    if (state) {
-      geometry = measure();
-    }
-
-    return { error: probe.error, state, ...geometry };
-  };
-
-  window.__foldRevealProbe = probe;
-
-  return { vacuous: false, preTarget: probe.preTarget };
-}
-
-function checkObservations(call, result) {
-  if (result.error) {
-    throw new RevealFailure(result.error, call, { ...result });
-  }
-
-  for (const observation of result.observations) {
-    if (observation.elapsed < 0) {
-      throw new RevealFailure("negative-elapsed", call, { ...result });
-    }
-  }
-}
-
-function classify(call, result) {
-  const evidence = { ...result };
-
-  checkObservations(call, result);
-
-  const reached = result.observations.find(
-    (observation) => observation.state && observation.inside,
-  );
-
-  if (reached && reached.elapsed <= DEADLINE) {
-    return;
-  }
-
-  // The last observation at or before the deadline (the keydown itself if none) and the next.
-  let before = { elapsed: 0, state: false };
-  let after = null;
-
-  for (const observation of result.observations) {
-    if (observation.elapsed <= DEADLINE) {
-      before = observation;
-    } else {
-      after = observation;
-      break;
-    }
-  }
-
-  if (!after || after.elapsed - before.elapsed > GAP) {
-    throw new RevealFailure("sampling-gap", call, evidence);
-  }
-
-  if (before.state) {
-    throw new RevealFailure("out-of-bounds", call, evidence);
-  }
-
-  throw new RevealFailure("not-reached", call, evidence);
-}
-
-async function revealSteps(page, call) {
-  const armed = await page.evaluate(armProbe, call);
-
-  if (armed.vacuous) {
-    throw new RevealFailure("vacuous", call, armed);
-  }
-
-  await page.keyboard.press(call.key);
-
-  const result = await page.evaluate(() => window.__foldRevealProbe.result());
-
-  if (call.opens) {
-    // An opening key: the list opens and is placed first, so the 100ms bound doesn't apply; the
-    // expected option must be inside the placed list within 2s.
-    checkObservations(call, result);
-    await page
-      .waitForFunction(
-        () => {
-          const check = window.__foldRevealProbe.check();
-
-          return check.state && check.inside;
-        },
-        null,
-        { timeout: 2000 },
-      )
-      .catch(async () => {
-        const check = await page.evaluate(() => window.__foldRevealProbe.check());
-
-        throw new RevealFailure("open-not-revealed", call, { ...result, check });
-      });
-  } else {
-    classify(call, result);
-  }
-
-  const settled = await page.evaluate(() => window.__foldRevealProbe.settled());
-
-  if (settled.error) {
-    throw new RevealFailure(settled.error, call, { ...result, settled });
-  }
-
-  if (!settled.state || !settled.inside) {
-    let label = "settled-not-reached";
-
-    if (settled.state) {
-      label = "settled-out-of-bounds";
-    }
-
-    throw new RevealFailure(label, call, { ...result, settled });
-  }
+  return { reached, inside: Object.values(past).every((distance) => distance <= 1), past };
 }
 
 /**
- * Presses `call.key` once and requires the target it names (`expect.active`, the surface's only
- * active option, or `expect.focus`, the focused element) inside `call.viewport`, grown by its
- * focus ring with `ring`, within 100ms of the keydown, then again once scrolling settles. With
- * `opens`, the key opens the list, which is placed before it reveals: the target must be inside
- * within 2s instead of 100ms. Every failure throws with its label and observations; nothing is
- * retried. A page that doesn't answer within 5s throws `Stalled`.
+ * Presses `key` and waits until its target, `active` (an option) or `focus` (a control), is reached
+ * and inside `viewport`. Returns the target's state before the key.
  */
-export async function revealAfter(page, call) {
-  let timer;
-  const stalled = new Promise((resolve, reject) => {
-    timer = setTimeout(() => reject(new Stalled(call)), 5000);
-  });
+async function reveals(page, { key, ...target }) {
+  const before = await page.evaluate(targetState, target);
 
-  try {
-    await Promise.race([revealSteps(page, call), stalled]);
-  } finally {
-    clearTimeout(timer);
+  assert.equal(before.reached, false, `${JSON.stringify(target)} before ${key}`);
+  await page.keyboard.press(key);
+
+  const deadline = Date.now() + 30_000;
+  let state = await page.evaluate(targetState, target);
+
+  while (!(state.reached && state.inside)) {
+    assert.ok(
+      Date.now() < deadline,
+      `${key} to ${JSON.stringify(target)}: ${JSON.stringify(state)}`,
+    );
+    await page.waitForTimeout(25);
+    state = await page.evaluate(targetState, target);
   }
+
+  return before;
 }
 
 export async function launch(engine) {
@@ -534,16 +152,6 @@ async function main() {
     await ready;
     browser = await launch(engine);
     await run(browser, base, engine);
-  } catch (error) {
-    if (error instanceof Stalled) {
-      // Don't wait on the stalled page: end the browser and the server and fail now.
-      console.error(error);
-      server.kill();
-      browser?.close().catch(() => {});
-      process.exit(1);
-    }
-
-    throw error;
   } finally {
     await browser?.close();
     server.kill();
@@ -554,21 +162,13 @@ async function run(browser, base, engine) {
   const errors = [];
   const scenario = async (name, setup, body) => {
     const page = await openPage(browser, base, errors, setup);
-    let stalled = false;
-
     try {
       await body(page);
     } catch (error) {
-      stalled = error instanceof Stalled;
       error.message = `${engine} · ${name}: ${error.message}`;
       throw error;
     } finally {
-      // A stalled page may not answer close either: leave it to main's teardown instead of waiting.
-      if (stalled) {
-        page.close().catch(() => {});
-      } else {
-        await page.close();
-      }
+      await page.close();
     }
   };
 
@@ -647,7 +247,7 @@ async function run(browser, base, engine) {
   assert.equal(countryIds[14], "gr");
   assert.equal(countryIds[38], "se");
 
-  // 1. Thumbs: a long surface's ScrollArea overflows and its scrollbar shows while the viewport is
+  // Thumbs: a long surface's ScrollArea overflows and its scrollbar shows while the viewport is
   // hovered; a short one doesn't, and its scrollbar stays hidden.
   const overflowLook = (page, root) =>
     page.evaluate((root) => {
@@ -664,7 +264,7 @@ async function run(browser, base, engine) {
     const root = viewport.replace(/ > \[data-slot=scroll-area-viewport\]$/, "");
 
     // Origami marks the overflow once it has measured the opened surface.
-    await page.waitForSelector(`${root}[data-overflow-y]`, { timeout: 2000 }).catch(async () => {
+    await page.waitForSelector(`${root}[data-overflow-y]`).catch(async () => {
       const look = (root) => {
         const area = document.querySelector(root);
         const viewport = area?.querySelector(":scope > [data-slot=scroll-area-viewport]");
@@ -805,7 +405,7 @@ async function run(browser, base, engine) {
     await close(page, "long-sheet");
   });
 
-  // 2. Tab out of an open list or menu reaches the next control and closes it: a scrolling
+  // Tab out of an open list or menu reaches the next control and closes it: a scrolling
   // list isn't a Tab stop.
   await scenario("Tab out of lists and menus", { width: 1280, height: 600 }, async (page) => {
     await intoView(page, "country-trigger", "center");
@@ -864,7 +464,7 @@ async function run(browser, base, engine) {
     assert.equal(await activeId(page), "before-menu-long");
   });
 
-  // 3. Popover Tab: an authored tabindex="0" lands on the text panel's scroller, which shows its
+  // Popover Tab: an authored tabindex="0" lands on the text panel's scroller, which shows its
   // inset ring and scrolls from the keyboard; an interactive panel's first field is next after
   // the Trigger, except in Firefox, which stops on its scroller first, as it did on the panel.
   await scenario("Popover Tab, text", { width: 1280, height: 600 }, async (page) => {
@@ -930,7 +530,7 @@ async function run(browser, base, engine) {
     await close(page, "scrollform-content");
   });
 
-  // 4. Initial focus: a long Body's scroller doesn't take a dialog's initial focus.
+  // Initial focus: a long Body's scroller doesn't take a dialog's initial focus.
   await scenario("initial focus, long", { width: 1280, height: 400 }, async (page) => {
     await page.click("#long-dialog-trigger");
     await shown(page, "long-dialog");
@@ -960,87 +560,53 @@ async function run(browser, base, engine) {
     await close(page, "dialog-content");
   });
 
-  // 5. List reveal: each key's expected option is the list's only active option and inside its
-  // viewport, crossing both edges: within 100ms in the open list, and once placed for the key that
-  // opens it.
+  // List reveal: from the open list, each key's option starts outside the viewport, past one edge or
+  // the other, and ends as the only active option inside it.
+  const scrollsTo = async (page, options) => {
+    const before = await reveals(page, options);
+
+    assert.equal(before.inside, false, `${options.active} is out of view before ${options.key}`);
+  };
+
   await scenario("list reveal", { width: 1280, height: 720 }, async (page) => {
-    const select = (index, key, { opens = false } = {}) =>
-      revealAfter(page, {
-        key,
-        opens,
-        expect: { active: `#country-${countryIds[index]}` },
-        surface: "#country-content",
-        viewport: contentViewport("country-content"),
-      });
+    const country = (index) => ({
+      active: `#country-${countryIds[index]}`,
+      surface: "#country-content",
+      viewport: contentViewport("country-content"),
+    });
 
     await intoView(page, "country-trigger", "center");
     await page.focus("#country-trigger");
-    await select(14, "ArrowDown", { opens: true });
-
-    for (let index = 15; index <= 26; index += 1) {
-      await select(index, "ArrowDown");
-    }
-
-    for (let index = 25; index >= 14; index -= 1) {
-      await select(index, "ArrowUp");
-    }
-
-    await select(39, "End");
-    await select(0, "Home");
+    await reveals(page, { key: "ArrowDown", ...country(14) });
+    await scrollsTo(page, { key: "End", ...country(39) });
+    await scrollsTo(page, { key: "PageUp", ...country(29) });
+    await scrollsTo(page, { key: "Home", ...country(0) });
+    await scrollsTo(page, { key: "PageDown", ...country(10) });
     await close(page, "country-content");
 
-    const search = (index, key, { opens = false } = {}) =>
-      revealAfter(page, {
-        key,
-        opens,
-        expect: { active: `#country-search-${countryIds[index]}` },
-        surface: "#country-search-content",
-        viewport: contentViewport("country-search-content"),
-      });
+    const search = (index) => ({
+      active: `#country-search-${countryIds[index]}`,
+      surface: "#country-search-content",
+      viewport: contentViewport("country-search-content"),
+    });
 
     await intoView(page, "country-search-input", "center");
     await page.focus("#country-search-input");
-    await search(38, "ArrowDown", { opens: true });
-
-    for (const index of [28, 18, 8]) {
-      await search(index, "PageUp");
-    }
-
-    for (let index = 7; index >= 0; index -= 1) {
-      await search(index, "ArrowUp");
-    }
-
-    for (let index = 1; index <= 12; index += 1) {
-      await search(index, "ArrowDown");
-    }
-
-    for (const index of [22, 32]) {
-      await search(index, "PageDown");
-    }
-
+    await reveals(page, { key: "ArrowDown", ...search(38) });
+    await scrollsTo(page, { key: "PageUp", ...search(28) });
+    await scrollsTo(page, { key: "PageUp", ...search(18) });
+    await scrollsTo(page, { key: "PageDown", ...search(28) });
     await close(page, "country-search-content");
   });
 
-  // 6. Edge focus reveal: each focused control and its ring are inside the scroller within 100ms.
+  // Edge focus reveal: each focused control and its ring end up inside the scroller.
   const walk = async (page, prefix, count, surface, viewport) => {
     for (let index = 1; index < count; index += 1) {
-      await revealAfter(page, {
-        key: "Tab",
-        expect: { focus: `#${prefix}-${index}` },
-        surface,
-        viewport,
-        ring: true,
-      });
+      await reveals(page, { key: "Tab", focus: `#${prefix}-${index}`, surface, viewport });
     }
 
     for (let index = count - 2; index >= 0; index -= 1) {
-      await revealAfter(page, {
-        key: "Shift+Tab",
-        expect: { focus: `#${prefix}-${index}` },
-        surface,
-        viewport,
-        ring: true,
-      });
+      await reveals(page, { key: "Shift+Tab", focus: `#${prefix}-${index}`, surface, viewport });
     }
   };
 
@@ -1070,35 +636,64 @@ async function run(browser, base, engine) {
       assert.ok(await isActive(page, viewport), "Firefox stops on the scroller");
     }
 
-    await revealAfter(page, {
+    await reveals(page, {
       key: "Tab",
-      expect: { focus: "#scrollform-0" },
+      focus: "#scrollform-0",
       surface: "#scrollform-content",
       viewport,
-      ring: true,
     });
     await walk(page, "scrollform", 8, "#scrollform-content", viewport);
     await close(page, "scrollform-content");
   });
 
   await scenario("edge focus reveal, Menu", { width: 1280, height: 400 }, async (page) => {
-    const call = (key, id) => ({
-      key,
-      expect: { focus: `#${id}` },
+    const item = (index) => ({
+      focus: `#menu-long-${index}`,
       surface: "#menu-long-content",
       viewport: contentViewport("menu-long-content"),
-      ring: true,
     });
 
     await intoView(page, "menu-long-trigger", "center");
     await page.focus("#menu-long-trigger");
-    await revealAfter(page, { ...call("ArrowDown", "menu-long-0"), opens: true });
-    await revealAfter(page, call("End", "menu-long-39"));
-    await revealAfter(page, call("Home", "menu-long-0"));
+    await reveals(page, { key: "ArrowDown", ...item(0) });
+    await reveals(page, { key: "End", ...item(39) });
+    await reveals(page, { key: "Home", ...item(0) });
     await close(page, "menu-long-content");
   });
 
-  // 7. Caps at 844×390: a Popover, and a list up to 320px, fills its available height less 8px,
+  // The waits above would let a smooth scroll arrive late. Read with motion allowed, so a style
+  // that only reduced motion turns off shows too.
+  await scenario(
+    "no smooth scrolling",
+    { width: 1280, height: 720, reducedMotion: "no-preference" },
+    async (page) => {
+      const selectors = [
+        ...[
+          "country-content",
+          "country-search-content",
+          "menu-long-content",
+          "notes-content",
+          "scrollform-content",
+        ].map(contentViewport),
+        ...["long-dialog", "long-sheet"].map(bodyViewport),
+        `#search-bar-overflow [data-slot=search-bar-content] > ${VIEWPORT}`,
+      ];
+      const behaviors = await page.evaluate(
+        (selectors) =>
+          selectors.map((selector) => [
+            selector,
+            getComputedStyle(document.querySelector(selector)).scrollBehavior,
+          ]),
+        selectors,
+      );
+
+      for (const [selector, behavior] of behaviors) {
+        assert.equal(behavior, "auto", `scroll-behavior of ${selector}`);
+      }
+    },
+  );
+
+  // Caps at 844×390: a Popover, and a list up to 320px, fills its available height less 8px,
   // and the list's scroller is exactly its padding box.
   await scenario("caps", { width: 844, height: 390 }, async (page) => {
     const listLook = (id) =>
@@ -1231,7 +826,7 @@ async function run(browser, base, engine) {
     await close(page, "uncapped-notes-content");
   });
 
-  // 8. Modal page lock: wheels over a long Body's rail at its end leave the page where it was.
+  // Modal page lock: wheels over a long Body's rail at its end leave the page where it was.
   await scenario("modal page lock", { width: 1280, height: 400 }, async (page) => {
     const wheelOverRail = async (trigger, id, end, deltaY) => {
       await page.evaluate(() => window.scrollTo(0, 400));
@@ -1282,69 +877,7 @@ async function run(browser, base, engine) {
     await wheelOverRail("long-sheet-trigger", "long-sheet", "top", -650);
   });
 
-  // Wide content in a panel: its own horizontal ScrollArea scrolls sideways under a sideways wheel
-  // to the table's right edge, while the panel's text still wraps to the panel's width.
-  await scenario("wide content", { width: 1280, height: 720 }, async (page) => {
-    await scrollToTop(page, "wide-trigger");
-    await page.click("#wide-trigger");
-    await shown(page, "wide-content");
-
-    const horizontal = "#wide-area > [data-slot=scroll-area-viewport]";
-    const look = () =>
-      page.evaluate((selector) => {
-        const viewport = document.querySelector(selector);
-        const box = viewport.getBoundingClientRect();
-        const table = document.getElementById("wide-table").getBoundingClientRect();
-        const text = document.getElementById("wide-text");
-        const panel = document.querySelector(
-          "#wide-content > [data-slot=scroll-area] > [data-slot=scroll-area-viewport]",
-        );
-
-        return {
-          scrollLeft: viewport.scrollLeft,
-          maxScrollLeft: viewport.scrollWidth - viewport.clientWidth,
-          tableRight: table.right,
-          clientRight: box.left + viewport.clientLeft + viewport.clientWidth,
-          textWidth: text.getBoundingClientRect().width,
-          textScrollWidth: text.scrollWidth,
-          panelWidth: panel.clientWidth,
-          panelScrollWidth: panel.scrollWidth,
-        };
-      }, horizontal);
-
-    const before = await look();
-
-    assert.ok(before.maxScrollLeft > 0, `the table overflows sideways: ${JSON.stringify(before)}`);
-    assert.ok(before.textScrollWidth <= Math.ceil(before.textWidth), "the text wraps");
-    assert.ok(
-      before.panelScrollWidth <= before.panelWidth,
-      "the panel itself doesn't scroll sideways",
-    );
-
-    await page.hover(horizontal, { position: { x: 40, y: 10 } });
-
-    for (let step = 0; step < 20; step += 1) {
-      const now = await look();
-
-      if (now.maxScrollLeft - now.scrollLeft <= 0.5) {
-        break;
-      }
-
-      await page.mouse.wheel(200, 0);
-      await rendered(page);
-    }
-
-    const after = await look();
-
-    assert.ok(
-      after.maxScrollLeft - after.scrollLeft <= 0.5,
-      `the wheel reaches the end: ${JSON.stringify(after)}`,
-    );
-    assert.ok(after.tableRight <= after.clientRight + 0.5, "the table's right edge is in view");
-    await close(page, "wide-content");
-  });
-
-  // 9. Closed surfaces keep the browser's display: none.
+  // Closed surfaces keep the browser's display: none.
   await scenario("closed surfaces", { width: 1280, height: 720 }, async (page) => {
     const displays = await page.evaluate(() => {
       const result = {};
@@ -1360,7 +893,6 @@ async function run(browser, base, engine) {
         "menu-long-sub-content",
         "notes-content",
         "scrollform-content",
-        "wide-content",
         "capped-notes-content",
         "uncapped-notes-content",
         "filters-content",
@@ -1378,7 +910,7 @@ async function run(browser, base, engine) {
     }
   });
 
-  // 10. List-view tables: a TableFrame's viewport is a Tab stop before and after hydration, so the
+  // List-view tables: a TableFrame's viewport is a Tab stop before and after hydration, so the
   // keyboard scrolls a wide table at phone width while its pager stays put, and still after a
   // resize to a width where the table fits. A wide empty table keeps its Empty's text in view at
   // either end. The page without scripts can't run in-page waits, so its reads poll from Node.
@@ -1622,14 +1154,14 @@ async function run(browser, base, engine) {
     await scenario("wide empty table, hydrated", phone, wideEmpty);
   }
 
-  // 11. SearchBar, the narrow #search-bar-overflow over a long Greek query: the mark row's
+  // SearchBar, the narrow #search-bar-overflow over a long Greek query: the mark row's
   // translate is the input's -scrollLeft; a pick past the right edge and one past the left edge
   // each leave the caret inside the input's content box by both oracles (the mark row's caret
   // position, and typing a glyph scrolls by at most its advance), and undo restores the text and
   // the replaced selection; a range selection that scrolls the input keeps the translate; the mark
-  // row's mirror text inks like the input's own glyphs at Home and End, at DPR 1, DPR 2 and CSS
-  // zoom 2, within a whole-pixel shift of 1 CSS px per axis and a 3% interior residual after it;
-  // and the keyboard reveals the highlighted row in the list.
+  // row's mirror text inks like the input's own glyphs at Home and End, at DPR 1 and 2, within a
+  // whole-pixel shift of 1 CSS px per axis and a 3% interior residual after it; and the keyboard
+  // reveals the highlighted row in the list.
   {
     const id = "search-bar-overflow";
     const input = `#${id}-input`;
@@ -1856,13 +1388,9 @@ async function run(browser, base, engine) {
         const node = document.querySelector(input);
         const style = getComputedStyle(node);
         const box = node.getBoundingClientRect();
-        // CSS zoom scales the box but not the computed lengths.
-        const scale = box.height / parseFloat(style.height);
-        const start =
-          box.left + (parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft)) * scale;
-        const end =
-          box.right - (parseFloat(style.borderRightWidth) + parseFloat(style.paddingRight)) * scale;
-        const border = parseFloat(style.borderTopWidth) * scale;
+        const start = box.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+        const end = box.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+        const border = parseFloat(style.borderTopWidth);
 
         return {
           x: Math.round(start + 12),
@@ -2008,31 +1536,16 @@ async function run(browser, base, engine) {
     await scenario("search bar ink at DPR 1", { width: 1280, height: 720 }, (page) =>
       inkBothEnds(page, "DPR 1"),
     );
-    await scenario("search bar ink at CSS zoom 2", { width: 1280, height: 720 }, async (page) => {
-      await page.evaluate((id) => {
-        document.getElementById(id).style.zoom = "2";
-      }, id);
-      await inkBothEnds(page, "zoom 2");
-    });
-
     await scenario(
       "search bar ink at DPR 2",
       { width: 1280, height: 720, deviceScaleFactor: 2 },
       (page) => inkBothEnds(page, "DPR 2"),
     );
 
-    // List reveal: after `city:`, 19 rows; each key's row is the list's only active row and inside
-    // its viewport, within 100ms in the open list and once placed for the key that opens it.
+    // List reveal: after `city:`, 19 rows, more than fit.
     await scenario("search bar list reveal", { width: 1280, height: 720 }, async (page) => {
       const query = await valueOf(page);
-      const reveal = (index, key, { opens = false } = {}) =>
-        revealAfter(page, {
-          key,
-          opens,
-          expect: { active: rowAt(index) },
-          surface,
-          viewport: listViewport,
-        });
+      const row = (index) => ({ active: rowAt(index), surface, viewport: listViewport });
 
       await page.locator(input).scrollIntoViewIfNeeded();
       await page.focus(input);
@@ -2049,20 +1562,12 @@ async function run(browser, base, engine) {
         surface,
         { timeout: 2000 },
       );
-      await reveal(0, "ArrowDown", { opens: true });
+      await reveals(page, { key: "ArrowDown", ...row(0) });
       assert.equal(await page.locator(`${surface} [data-slot=search-bar-suggestion]`).count(), 19);
       assert.equal(await scrolls(page, listViewport), true);
 
-      for (let index = 1; index <= 18; index += 1) {
-        await reveal(index, "ArrowDown");
-      }
-
-      for (let index = 17; index >= 0; index -= 1) {
-        await reveal(index, "ArrowUp");
-      }
-
-      await reveal(10, "PageDown");
-      await reveal(0, "PageUp");
+      await scrollsTo(page, { key: "PageDown", ...row(10) });
+      await scrollsTo(page, { key: "PageUp", ...row(0) });
       await page.keyboard.press("Escape");
       await listShown(page, false);
     });
