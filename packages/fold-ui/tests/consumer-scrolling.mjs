@@ -258,8 +258,8 @@ async function run(browser, base, engine) {
   assert.equal(countryIds[14], "gr");
   assert.equal(countryIds[38], "se");
 
-  // Thumbs: a long surface's ScrollArea overflows and its scrollbar shows while the viewport is
-  // hovered; a short one doesn't, and its scrollbar stays hidden.
+  // Thumbs: a long surface's ScrollArea overflows, its scrollbar shows while the viewport is hovered
+  // and it scrolls at once; a short one doesn't, and its scrollbar stays hidden.
   const overflowLook = (page, root) =>
     page.evaluate((root) => {
       const area = document.querySelector(root);
@@ -271,6 +271,20 @@ async function run(browser, base, engine) {
         visibility: getComputedStyle(scrollbar).visibility,
       };
     }, root);
+  // `reveals` would let a smooth scroll arrive late, so an open surface's scroller mustn't ask for
+  // one. Read with motion allowed, so a style that only reduced motion turns off shows too.
+  const scrollsAtOnce = async (page, viewport) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    assert.equal(
+      await page.evaluate(
+        (viewport) => getComputedStyle(document.querySelector(viewport)).scrollBehavior,
+        viewport,
+      ),
+      "auto",
+      `scroll-behavior of ${viewport}`,
+    );
+    await page.emulateMedia({ reducedMotion: "reduce" });
+  };
   const thumbShows = async (page, viewport, label) => {
     const root = viewport.replace(/ > \[data-slot=scroll-area-viewport\]$/, "");
 
@@ -316,6 +330,7 @@ async function run(browser, base, engine) {
           .hasAttribute("data-visible"),
       root,
     );
+    await scrollsAtOnce(page, viewport);
   };
   const thumbHidden = async (page, viewport, label) => {
     const root = viewport.replace(/ > \[data-slot=scroll-area-viewport\]$/, "");
@@ -674,38 +689,6 @@ async function run(browser, base, engine) {
     await reveals(page, { key: "Home", ...item(0) });
     await close(page, "menu-long-content");
   });
-
-  // The waits above would let a smooth scroll arrive late. Read with motion allowed, so a style
-  // that only reduced motion turns off shows too.
-  await scenario(
-    "no smooth scrolling",
-    { width: 1280, height: 720, reducedMotion: "no-preference" },
-    async (page) => {
-      const selectors = [
-        ...[
-          "country-content",
-          "country-search-content",
-          "menu-long-content",
-          "notes-content",
-          "scrollform-content",
-        ].map(contentViewport),
-        ...["long-dialog", "long-sheet"].map(bodyViewport),
-        `#search-bar-overflow [data-slot=search-bar-content] > ${VIEWPORT}`,
-      ];
-      const behaviors = await page.evaluate(
-        (selectors) =>
-          selectors.map((selector) => [
-            selector,
-            getComputedStyle(document.querySelector(selector)).scrollBehavior,
-          ]),
-        selectors,
-      );
-
-      for (const [selector, behavior] of behaviors) {
-        assert.equal(behavior, "auto", `scroll-behavior of ${selector}`);
-      }
-    },
-  );
 
   // Caps at 844×390: a Popover, and a list up to 320px, fills its available height less 8px,
   // and the list's scroller is exactly its padding box.
@@ -1579,6 +1562,7 @@ async function run(browser, base, engine) {
       await reveals(page, { key: "ArrowDown", ...row(0) });
       assert.equal(await page.locator(`${surface} [data-slot=search-bar-suggestion]`).count(), 19);
       assert.equal(await scrolls(page, listViewport), true);
+      await scrollsAtOnce(page, listViewport);
 
       await scrollsTo(page, "bottom", { key: "PageDown", ...row(10) });
       await scrollsTo(page, "top", { key: "PageUp", ...row(0) });
