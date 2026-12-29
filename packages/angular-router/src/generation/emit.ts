@@ -7,40 +7,6 @@ import { childTable, rootTable } from "./validate.js";
 import { parentTargets } from "./selectors.js";
 import { copies, typeImports, type LaunchCopies } from "./copies.js";
 
-// A specifier preserves the page's identity when it resolves to the page's key: on Windows,
-// path.relative ignores case, so from an output directory spelled unlike the folder on disk it
-// resolves to the page under the output's capitals.
-function lazySpecifier(
-  from: string,
-  file: string,
-  options: ts.CompilerOptions,
-  fileKey: (file: string) => string,
-): string {
-  const emitted = specifier(from, file);
-  const page = fileKey(file);
-  const extensionless = emitted.slice(0, -3);
-  const resolution = {
-    options: {
-      ...options,
-      module: ts.ModuleKind.ESNext,
-      moduleResolution: ts.ModuleResolutionKind.Bundler,
-    },
-  };
-  const ordinary = resolveModule(extensionless, from, resolution);
-
-  if (ordinary !== undefined && fileKey(ordinary) === page) {
-    return extensionless;
-  }
-
-  const fallback = resolveModule(emitted, from, resolution);
-
-  if (fallback === undefined || fileKey(fallback) !== page) {
-    throw new Error(`Cannot emit an identity-preserving lazy page import: ${file}`);
-  }
-
-  return emitted;
-}
-
 /**
  * Every generated file's text by path. `launch`, from a route extension's generation, adds
  * its data, type exports and handle members to its routes' copies and `RouteTypes`.
@@ -63,6 +29,13 @@ export function emit(
   const routesFile = resolve(sources.output, "routes.generated.ts");
   const host = ts.createCompilerHost(sources.parsed.options);
   const fileKey = (file: string) => host.getCanonicalFileName(file);
+  const resolution = {
+    options: {
+      ...sources.parsed.options,
+      module: ts.ModuleKind.ESNext,
+      moduleResolution: ts.ModuleResolutionKind.Bundler,
+    },
+  };
   const names = new Map<Declaration, string>();
   const taken = new Set<string>();
   const byId = [...declarations].sort((a, b) => a.id.localeCompare(b.id, "en"));
@@ -88,6 +61,28 @@ export function emit(
 
   for (const [origin, target] of parentTargets(sources, selected)) {
     winners.set(byIdentity.get(origin)!, byIdentity.get(target)!);
+  }
+
+  // A specifier preserves the page's identity when it resolves to the page's key: on Windows,
+  // path.relative ignores case, so from an output directory spelled unlike the folder on disk it
+  // resolves to the page under the output's capitals.
+  function lazySpecifier(from: string, file: string): string {
+    const emitted = specifier(from, file);
+    const page = fileKey(file);
+    const extensionless = emitted.slice(0, -3);
+    const ordinary = resolveModule(extensionless, from, resolution);
+
+    if (ordinary !== undefined && fileKey(ordinary) === page) {
+      return extensionless;
+    }
+
+    const fallback = resolveModule(emitted, from, resolution);
+
+    if (fallback === undefined || fileKey(fallback) !== page) {
+      throw new Error(`Cannot emit an identity-preserving lazy page import: ${file}`);
+    }
+
+    return emitted;
   }
 
   function destinationFile(declaration: Declaration): string {
@@ -351,7 +346,7 @@ export function emit(
         // Keep route-array subtype reduction from comparing page classes and their handles.
         // The annotation still checks each imported module against Angular's loader contract.
         parts.push(
-          `loadComponent: (): ReturnType<NonNullable<Routes[number]["loadComponent"]>> => import(${JSON.stringify(lazySpecifier(file, declaration.page, sources.parsed.options, fileKey))})`,
+          `loadComponent: (): ReturnType<NonNullable<Routes[number]["loadComponent"]>> => import(${JSON.stringify(lazySpecifier(file, declaration.page))})`,
         );
       }
 
