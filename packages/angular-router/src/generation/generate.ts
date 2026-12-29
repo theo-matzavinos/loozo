@@ -82,7 +82,7 @@ export async function generate(
     words = await validateLocales(sources, options.localization);
   }
 
-  const desired = emit(sources, selected, undefined, { translateSegments });
+  const desired = emit(sources, selected, { translateSegments });
   const globalFiles = [resolve(sources.output, "routes.generated.ts")];
 
   await walk(sources.output);

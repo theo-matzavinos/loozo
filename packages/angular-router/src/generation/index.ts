@@ -37,7 +37,10 @@ export function emitLaunchRoutes(
   copies?: LaunchCopies,
   options: { translateSegments?: boolean } = {},
 ): Map<string, string> {
-  return emit(sources, selections(sources), copies, options);
+  return emit(sources, selections(sources), {
+    launch: copies,
+    translateSegments: options.translateSegments,
+  });
 }
 
 export { CompilerState } from "./compiler.js";

@@ -49,8 +49,10 @@ function lazySpecifier(
 export function emit(
   sources: Sources,
   selected: ReadonlyMap<string, Declaration>,
-  launch?: LaunchCopies,
-  { translateSegments = false }: { translateSegments?: boolean } = {},
+  {
+    launch,
+    translateSegments = false,
+  }: { launch?: LaunchCopies; translateSegments?: boolean } = {},
 ): Map<string, string> {
   const desired = new Map<string, string>();
   // Every admitted declaration gets its pair. Ancestors pruned by redirect hoisting have no
