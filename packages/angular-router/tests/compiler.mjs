@@ -288,6 +288,41 @@ const calibrations = [
       "type ValidPath<Path extends string> = Path; type Unused<Path extends string> = string extends Path",
     catches: ['path "a//b" by defineRoute', 'placeholder path "$__proto__"'],
   },
+  // Remove one open target's restriction at a time. Own navigation extends the link shape.
+  ...[
+    ["own primary", "WithoutParams", "Search, Fragment"],
+    ["own params", "WithParams", "Params, Search, Fragment"],
+  ].map(([name, suffix, args]) => {
+    const header = `interface OwnLink${suffix}<${args}> extends UrlValues${suffix}<${args}> {`;
+
+    return {
+      id: `a stored close admitted on ${name}`,
+      file: "loozo-angular-router-_generated.d.ts",
+      find:
+        header +
+        "\n  /** Omitted: this exact declaration, not its pathless winner. */\n  readonly to?: undefined;\n  readonly close?: never;",
+      replace: header + "\n  readonly to?: undefined;",
+      catches: [`stored close with ${name} on link`, `stored close with ${name} on navigate`],
+    };
+  }),
+  ...[
+    ["parent", "Up<Parent>"],
+    ["destination", "NoInfer<To>"],
+  ].flatMap(([name, target]) =>
+    ["link", "navigate"].map((method) => {
+      const end =
+        method === "link" ? "): UrlTree;" : " & NavigationBehaviorOptions): Promise<boolean>;";
+      const values = `  } & UrlValues<${target}, Keys>${end}`;
+
+      return {
+        id: `a stored close admitted on ${name} ${method}`,
+        file: "loozo-angular-router-_generated.d.ts",
+        find: "    readonly close?: never;\n" + values,
+        replace: values,
+        catches: [`stored close with ${name} on ${method}`],
+      };
+    }),
+  ),
   {
     id: "every route may close itself",
     file: "loozo-angular-router-_generated.d.ts",

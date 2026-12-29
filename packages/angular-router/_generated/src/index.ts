@@ -80,6 +80,7 @@ type IsUnion<Value, Whole = Value> = Value extends unknown
 interface OwnLinkWithoutParams<Search, Fragment> extends UrlValuesWithoutParams<Search, Fragment> {
   /** Omitted: this exact declaration, not its pathless winner. */
   readonly to?: undefined;
+  readonly close?: never;
 }
 interface OwnLinkWithParams<Params, Search, Fragment> extends UrlValuesWithParams<
   Params,
@@ -88,6 +89,7 @@ interface OwnLinkWithParams<Params, Search, Fragment> extends UrlValuesWithParam
 > {
   /** Omitted: this exact declaration, not its pathless winner. */
   readonly to?: undefined;
+  readonly close?: never;
 }
 interface OwnNavigationWithoutParams<Search, Fragment>
   extends OwnLinkWithoutParams<Search, Fragment>, NavigationBehaviorOptions {}
@@ -150,6 +152,8 @@ export interface DestinationNavigation {
     target: {
       /** A genuine destination imported from a `destination.generated.ts`. */
       readonly to: Destination<To, Id> & (IsUnion<Id> extends true ? never : unknown);
+      /** Omit this property when opening a route. */
+      readonly close?: never;
     } & UrlValues<NoInfer<To>, Keys>,
   ): UrlTree;
   /**
@@ -181,6 +185,8 @@ export interface DestinationNavigation {
     target: {
       /** A genuine destination imported from a `destination.generated.ts`. */
       readonly to: Destination<To, Id> & (IsUnion<Id> extends true ? never : unknown);
+      /** Omit this property when opening a route. */
+      readonly close?: never;
     } & UrlValues<NoInfer<To>, Keys> &
       NavigationBehaviorOptions,
   ): Promise<boolean>;
@@ -302,6 +308,8 @@ export interface RouteHandle<
     target: {
       /** The parent route: the nearest ancestor with a shorter path, or the root. */
       readonly to: [Parent] extends [never] ? never : "..";
+      /** Omit this property when opening a route. */
+      readonly close?: never;
     } & UrlValues<Up<Parent>, Keys>,
   ): UrlTree;
   /**
@@ -333,6 +341,8 @@ export interface RouteHandle<
     target: {
       /** The parent route: the nearest ancestor with a shorter path, or the root. */
       readonly to: [Parent] extends [never] ? never : "..";
+      /** Omit this property when opening a route. */
+      readonly close?: never;
     } & UrlValues<Up<Parent>, Keys> &
       NavigationBehaviorOptions,
   ): Promise<boolean>;
