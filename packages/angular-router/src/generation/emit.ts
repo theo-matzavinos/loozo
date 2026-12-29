@@ -439,23 +439,19 @@ export function emit(
     return { helpers, read, destinations };
   }
 
-  function copyImport(file: string, declaration: Declaration, type: boolean): string {
-    let keyword = "import";
-
-    if (type) {
-      keyword = "import type";
-    }
-
+  function copyImport(
+    file: string,
+    declaration: Declaration,
+    keyword: "import" | "import type" = "import",
+  ): string {
     return `${keyword} { route as route_${names.get(declaration)} } from ${JSON.stringify(tableSpecifier(file, routeFile(declaration)))};`;
   }
 
-  function destinationImport(file: string, declaration: Declaration, type: boolean): string {
-    let keyword = "import";
-
-    if (type) {
-      keyword = "import type";
-    }
-
+  function destinationImport(
+    file: string,
+    declaration: Declaration,
+    keyword: "import" | "import type" = "import",
+  ): string {
     return `${keyword} { destination as destination_${names.get(declaration)} } from ${JSON.stringify(tableSpecifier(file, destinationFile(declaration)))};`;
   }
 
@@ -479,13 +475,13 @@ export function emit(
     ];
 
     for (const declaration of read) {
-      lines.push(copyImport(file, declaration, false));
+      lines.push(copyImport(file, declaration));
     }
 
     const ordered = [...destinations].sort((a, b) => idOrder.get(a)! - idOrder.get(b)!);
 
     for (const declaration of ordered) {
-      lines.push(destinationImport(file, declaration, false));
+      lines.push(destinationImport(file, declaration));
     }
 
     lines.push(`
@@ -545,7 +541,7 @@ export const routes: Routes = [${children.map((child) => record(child, file)).jo
   }
 
   for (const declaration of read) {
-    routes.push(copyImport(routesFile, declaration, false));
+    routes.push(copyImport(routesFile, declaration));
   }
 
   const valueCopies = new Set(read);
@@ -553,7 +549,7 @@ export const routes: Routes = [${children.map((child) => record(child, file)).jo
   // Only RouteTypes reads a type-only copy, and it names primary-outlet routes alone.
   for (const declaration of primary) {
     if (!valueCopies.has(declaration)) {
-      routes.push(copyImport(routesFile, declaration, true));
+      routes.push(copyImport(routesFile, declaration, "import type"));
     }
   }
 
@@ -571,9 +567,9 @@ export const routes: Routes = [${children.map((child) => record(child, file)).jo
 
   for (const declaration of byId) {
     if (destinations.has(declaration)) {
-      routes.push(destinationImport(routesFile, declaration, false));
+      routes.push(destinationImport(routesFile, declaration));
     } else if (named.has(declaration)) {
-      routes.push(destinationImport(routesFile, declaration, true));
+      routes.push(destinationImport(routesFile, declaration, "import type"));
     }
   }
 
