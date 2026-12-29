@@ -42,11 +42,8 @@ export abstract class OrigamiColorSliderOptions extends ɵReplaceableOptions {
   abstract readonly valueText: Signal<OrigamiColorValueText | undefined>;
 
   /**
-   * Replaces all Color slider Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply value, disabled, channel,
-   *   space, orientation and valueText.
-   * @returns A local provider. Ordinary writable signals do not emit an unused directive model's
-   *   output, and `[formField]` binds the model of the directive it finds, not the replacement.
+   * Replaces these Options with the object `factory` returns; it may call `inject()`. `[formField]`
+   * still binds the model of the directive it finds, not the replacement.
    */
   static provideFactory(factory: () => OrigamiColorSliderOptions): Provider {
     return { provide: OrigamiColorSliderOptions, useFactory: factory };

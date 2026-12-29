@@ -25,11 +25,7 @@ export abstract class OrigamiDateFieldSegmentOptions extends ɵReplaceableOption
    */
   abstract readonly placeholder: Signal<string | null>;
 
-  /**
-   * Replaces the entire segment Options configuration without merging unused directive defaults.
-   * @param factory - Injection-context factory supplying `segment` and `placeholder`.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiDateFieldSegmentOptions): Provider {
     return { provide: OrigamiDateFieldSegmentOptions, useFactory: factory };
   }

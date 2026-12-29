@@ -37,13 +37,7 @@ export abstract class OrigamiMenuCheckboxItemOptions extends ɵReplaceableOption
    */
   abstract readonly label: Signal<string | null>;
 
-  /**
-   * Replaces all checkbox item Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply `checked`, `disabled` and
-   *   `label`.
-   * @returns A local provider; unused directive defaults are not merged into the result. Ordinary
-   *   writable signals do not emit an unused directive model's output.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiMenuCheckboxItemOptions): Provider {
     return { provide: OrigamiMenuCheckboxItemOptions, useFactory: factory };
   }

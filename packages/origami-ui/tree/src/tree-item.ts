@@ -61,12 +61,7 @@ export abstract class OrigamiTreeItemOptions extends ɵReplaceableOptions {
    */
   abstract readonly hiding: Signal<OrigamiCollapsibleHiding>;
 
-  /**
-   * Replaces all item Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply value, disabled,
-   *   focusableWhenDisabled, label and hiding.
-   * @returns A local provider; unused directive defaults are not merged into the result.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiTreeItemOptions): Provider {
     return { provide: OrigamiTreeItemOptions, useFactory: factory };
   }

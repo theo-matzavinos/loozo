@@ -26,11 +26,7 @@ export abstract class OrigamiCalendarCellOptions extends ɵReplaceableOptions {
    */
   abstract readonly date: Signal<string>;
 
-  /**
-   * Replaces all cell Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply `date`.
-   * @returns A local provider; unused directive defaults are not merged into the result.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiCalendarCellOptions): Provider {
     return { provide: OrigamiCalendarCellOptions, useFactory: factory };
   }

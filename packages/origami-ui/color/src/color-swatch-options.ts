@@ -7,11 +7,7 @@ export abstract class OrigamiColorSwatchOptions extends ɵReplaceableOptions {
   /** The colour the preview shows, or null for none: `--og-color` is then `initial`. */
   abstract readonly color: Signal<OrigamiColor | null>;
 
-  /**
-   * Replaces the Color swatch Options.
-   * @param factory - Executes in Angular injection context; supply color.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiColorSwatchOptions): Provider {
     return { provide: OrigamiColorSwatchOptions, useFactory: factory };
   }

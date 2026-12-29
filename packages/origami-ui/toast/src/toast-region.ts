@@ -54,25 +54,14 @@ export abstract class OrigamiToastRegionOptions<T> {
    */
   abstract readonly limit: Signal<number>;
 
-  /**
-   * Replaces the region's Options with an existing compatible provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class; supports forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with another class on the same element, usually your own directive. */
   static provideExisting<T>(
     type: () => Type<OrigamiToastRegionOptions<T>> | AbstractType<OrigamiToastRegionOptions<T>>,
   ): Provider {
     return { provide: OrigamiToastRegionOptions, useExisting: forwardRef(type) };
   }
 
-  /**
-   * Replaces all of the region's Options, without merging unused directive defaults, such as an
-   * application-wide wrapper's duration and limit.
-   * @param factory - Injection-context factory supplying `toaster`, `duration` and `limit`.
-   *   Ordinary signals are valid.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory<T>(factory: () => OrigamiToastRegionOptions<T>): Provider {
     return { provide: OrigamiToastRegionOptions, useFactory: factory };
   }

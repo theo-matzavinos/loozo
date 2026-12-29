@@ -9,11 +9,7 @@ export abstract class OrigamiColorAreaSliderOptions extends ɵReplaceableOptions
    */
   abstract readonly axis: Signal<"x" | "y">;
 
-  /**
-   * Replaces all Color area slider Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply `axis`.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiColorAreaSliderOptions): Provider {
     return { provide: OrigamiColorAreaSliderOptions, useFactory: factory };
   }

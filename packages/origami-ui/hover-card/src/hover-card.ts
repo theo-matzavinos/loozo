@@ -47,12 +47,7 @@ export abstract class OrigamiHoverCardOptions extends ɵReplaceableOptions {
    */
   abstract readonly closeDelay: Signal<number>;
 
-  /**
-   * Replaces all root Options, without merging unused directive defaults.
-   * @param factory - Injection-context factory supplying `open`, `disabled`, `openDelay` and
-   *   `closeDelay`. Ordinary writable signals are valid.
-   * @returns A local provider; writes do not fabricate outputs from an unused directive model.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiHoverCardOptions): Provider {
     return { provide: OrigamiHoverCardOptions, useFactory: factory };
   }

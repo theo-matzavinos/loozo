@@ -62,13 +62,7 @@ export abstract class OrigamiNumberFieldOptions extends ɵReplaceableOptions {
   /** Makes the Input natively readonly, still focusable, and blocks stepping; direct default false. */
   abstract readonly readonly: Signal<boolean>;
 
-  /**
-   * Replaces the entire number field Options configuration without merging unused directive
-   * defaults.
-   * @param factory - Injection-context factory supplying `value`, `locale`, `min`, `max`, `step`,
-   *   `minimumFractionDigits`, `maximumFractionDigits`, `useGrouping`, `disabled` and `readonly`.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiNumberFieldOptions): Provider {
     return { provide: OrigamiNumberFieldOptions, useFactory: factory };
   }

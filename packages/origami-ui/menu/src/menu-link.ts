@@ -12,11 +12,7 @@ export abstract class OrigamiMenuLinkOptions extends ɵReplaceableOptions {
    */
   abstract readonly label: Signal<string | null>;
 
-  /**
-   * Replaces all link Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply `label`.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiMenuLinkOptions): Provider {
     return { provide: OrigamiMenuLinkOptions, useFactory: factory };
   }

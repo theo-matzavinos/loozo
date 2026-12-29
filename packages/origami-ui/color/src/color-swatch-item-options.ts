@@ -12,11 +12,7 @@ export abstract class OrigamiColorSwatchItemOptions extends ɵReplaceableOptions
    */
   abstract readonly disabled: Signal<boolean>;
 
-  /**
-   * Replaces all Color swatch item Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply color and disabled.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiColorSwatchItemOptions): Provider {
     return { provide: OrigamiColorSwatchItemOptions, useFactory: factory };
   }

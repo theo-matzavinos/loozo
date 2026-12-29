@@ -21,15 +21,11 @@ export abstract class OrigamiPasswordFieldOptions extends ɵReplaceableOptions {
   abstract readonly disabled: Signal<boolean>;
 
   /**
-   * Replaces all password field Options with a structurally compatible result, without merging
-   * unused directive defaults.
-   * @param factory - Executes in Angular injection context; supply `visible` and `disabled`. Its
-   *   signals are first read by whichever comes first, a State read or a part's host bindings,
-   *   which run in the first change detection at the latest, so they must hold their values by
-   *   then. `visible` may be a plain writable signal: a Toggle's or the remask's write emits
-   *   nothing from the unused directive's `visibleChange`, so observe the signal yourself; a custom
-   *   `equal` on it is your own policy.
-   * @returns A local provider.
+   * Replaces these Options with the object `factory` returns; it may call `inject()`. A State read
+   * or a part's host bindings first read its signals, in the first change detection at the latest,
+   * so they must hold their values by then. A Toggle's or the remask's write to `visible` doesn't
+   * emit the unused directive's `visibleChange`, so observe the signal yourself; a custom `equal`
+   * on it is your own policy.
    */
   static provideFactory(factory: () => OrigamiPasswordFieldOptions): Provider {
     return { provide: OrigamiPasswordFieldOptions, useFactory: factory };

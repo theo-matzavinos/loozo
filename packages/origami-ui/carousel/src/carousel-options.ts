@@ -24,14 +24,9 @@ export abstract class OrigamiCarouselOptions extends ɵReplaceableOptions {
   abstract readonly slideRoleDescription: Signal<string>;
 
   /**
-   * Replaces all Carousel Options with a structurally compatible result, without merging unused
-   * directive defaults.
-   * @param factory - Executes in Angular injection context; supply `value`, `loop`,
-   *   `rotationInterval`, `roleDescription` and `slideRoleDescription`. Its signals are first read
-   *   by the parts' host bindings in the first change detection, so they must hold their values
-   *   by then. `value` may be a plain writable signal: writing it emits nothing from the unused
-   *   directive's `valueChange`.
-   * @returns A local provider.
+   * Replaces these Options with the object `factory` returns; it may call `inject()`. The parts'
+   * host bindings first read its signals in the first change detection, so they must hold their
+   * values by then.
    */
   static provideFactory(factory: () => OrigamiCarouselOptions): Provider {
     return { provide: OrigamiCarouselOptions, useFactory: factory };

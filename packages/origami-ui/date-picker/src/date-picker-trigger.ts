@@ -44,12 +44,7 @@ export abstract class OrigamiDatePickerTriggerOptions extends ɵReplaceableOptio
    */
   abstract readonly focusableWhenDisabled: Signal<boolean>;
 
-  /**
-   * Replaces the entire Trigger Options configuration.
-   * @param factory - Injection-context factory supplying `id`, `disabled` and
-   *   `focusableWhenDisabled`.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiDatePickerTriggerOptions): Provider {
     return { provide: OrigamiDatePickerTriggerOptions, useFactory: factory };
   }

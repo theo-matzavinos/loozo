@@ -101,11 +101,7 @@ export abstract class OrigamiCalendarMultipleOptions extends ɵReplaceableOption
    */
   abstract readonly selectedDescription: Signal<string>;
 
-  /**
-   * Replaces all multiple Calendar Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply every property.
-   * @returns A local provider. Ordinary writable signals do not emit an unused directive model's output.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiCalendarMultipleOptions): Provider {
     return { provide: OrigamiCalendarMultipleOptions, useFactory: factory };
   }

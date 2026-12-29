@@ -20,12 +20,7 @@ export abstract class OrigamiCollapsibleTriggerOptions extends ɵReplaceableOpti
    */
   abstract readonly focusableWhenDisabled: Signal<boolean>;
 
-  /**
-   * Whole Trigger Options replacement; unused directive defaults are not merged.
-   * @param factory - Injection-context factory supplying `id`, `disabled` and
-   *   `focusableWhenDisabled` signals.
-   * @returns A local provider; unused directive defaults are not merged into the result.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiCollapsibleTriggerOptions): Provider {
     return { provide: OrigamiCollapsibleTriggerOptions, useFactory: factory };
   }

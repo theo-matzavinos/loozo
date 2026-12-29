@@ -8,11 +8,7 @@ export abstract class OrigamiDialogTitleOptions extends ɵReplaceableOptions {
   /** Effective DOM ID; Content's `aria-labelledby` names it while the Title is mounted. */
   abstract readonly id: Signal<string>;
 
-  /**
-   * Substitutes reactive Title identity.
-   * @param factory - Runs in injection context and supplies the required `id` signal.
-   * @returns A local provider; defaults on an unused directive cannot repair missing Options.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiDialogTitleOptions): Provider {
     return { provide: OrigamiDialogTitleOptions, useFactory: factory };
   }

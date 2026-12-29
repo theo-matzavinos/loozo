@@ -11,10 +11,7 @@ export abstract class OrigamiPopoverAnchorOptions extends ɵReplaceableOptions {
   /** The Anchor's DOM ID, unless the element is also the Trigger. */
   abstract readonly id: Signal<string>;
 
-  /**
-   * Replaces the Anchor's Options.
-   * @param factory - Builds them: `id`. It may call `inject()`.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiPopoverAnchorOptions): Provider {
     return { provide: OrigamiPopoverAnchorOptions, useFactory: factory };
   }

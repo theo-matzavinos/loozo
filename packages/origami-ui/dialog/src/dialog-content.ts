@@ -32,11 +32,7 @@ export abstract class OrigamiDialogContentOptions extends ɵReplaceableOptions {
    */
   abstract readonly returnFocus: Signal<HTMLElement | null>;
 
-  /**
-   * Replaces every Content Option, without merging unused directive defaults.
-   * @param factory - Runs in injection context; supply `id` and `returnFocus` signals.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiDialogContentOptions): Provider {
     return { provide: OrigamiDialogContentOptions, useFactory: factory };
   }

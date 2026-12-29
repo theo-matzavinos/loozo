@@ -41,9 +41,7 @@ export abstract class TreeRootOptions {
   abstract activate(value: string): void;
 
   /**
-   * Provides the root Options beside the composed root.
-   * @param factory - Runs in the root's injection context the first time the root reads it.
-   * @returns A one-provider local array.
+   * Provides the root Options beside the root; `factory` runs the first time the root reads them.
    */
   static provideFactory(factory: () => TreeRootOptions): Provider[] {
     return [{ provide: TreeRootOptions, useFactory: factory }];

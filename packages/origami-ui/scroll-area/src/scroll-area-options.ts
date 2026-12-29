@@ -15,11 +15,8 @@ export abstract class OrigamiScrollAreaOptions extends ɵReplaceableOptions {
   abstract readonly hideDelay: Signal<number>;
 
   /**
-   * Replaces all ScrollArea Options with a structurally compatible result, without merging unused
-   * directive defaults.
-   * @param factory - Executes in Angular injection context; supply `hideDelay`. It is first read
-   *   in the browser, when a hide is scheduled.
-   * @returns A local provider.
+   * Replaces these Options with the object `factory` returns; it may call `inject()`. `hideDelay`
+   * is first read in the browser, when a hide is scheduled.
    */
   static provideFactory(factory: () => OrigamiScrollAreaOptions): Provider {
     return { provide: OrigamiScrollAreaOptions, useFactory: factory };

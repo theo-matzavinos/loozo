@@ -50,11 +50,7 @@ export abstract class OrigamiDatePickerOptions extends ɵReplaceableOptions {
    */
   abstract readonly locale: Signal<string>;
 
-  /**
-   * Replaces all Date picker Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply every property.
-   * @returns A local provider. Ordinary writable signals do not emit an unused directive model's output.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiDatePickerOptions): Provider {
     return { provide: OrigamiDatePickerOptions, useFactory: factory };
   }

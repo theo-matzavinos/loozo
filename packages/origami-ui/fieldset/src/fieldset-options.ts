@@ -12,11 +12,7 @@ export abstract class OrigamiFieldsetOptions extends ɵReplaceableOptions {
    */
   abstract readonly field: Signal<FieldTree<unknown> | undefined>;
 
-  /**
-   * Replaces all Fieldset Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply `field`.
-   * @returns A local provider; the unused directive's own `field` input is ignored.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiFieldsetOptions): Provider {
     return { provide: OrigamiFieldsetOptions, useFactory: factory };
   }

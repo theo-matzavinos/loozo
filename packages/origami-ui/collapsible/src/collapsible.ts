@@ -23,11 +23,7 @@ export abstract class OrigamiCollapsibleOptions extends ɵReplaceableOptions {
   /** Collapsed hiding policy, default `hidden`; `until-found` is a progressive enhancement without a polyfill. */
   abstract readonly hiding: Signal<OrigamiCollapsibleHiding>;
 
-  /**
-   * Replaces all root Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply every required signal.
-   * @returns A local provider. Ordinary writable signals do not emit an unused root model's output.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiCollapsibleOptions): Provider {
     return { provide: OrigamiCollapsibleOptions, useFactory: factory };
   }

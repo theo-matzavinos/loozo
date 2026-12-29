@@ -10,10 +10,9 @@ export abstract class OrigamiCarouselPickerItemOptions extends ɵReplaceableOpti
   abstract readonly value: Signal<string>;
 
   /**
-   * Replaces all picker item Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply `value`. It is first read by
-   *   the item's host bindings in the first change detection, so it must hold its value by then.
-   * @returns A local provider; unused directive defaults are not merged into the result.
+   * Replaces these Options with the object `factory` returns; it may call `inject()`. The item's
+   * host bindings first read `value` in the first change detection, so it must hold its value by
+   * then.
    */
   static provideFactory(factory: () => OrigamiCarouselPickerItemOptions): Provider {
     return { provide: OrigamiCarouselPickerItemOptions, useFactory: factory };

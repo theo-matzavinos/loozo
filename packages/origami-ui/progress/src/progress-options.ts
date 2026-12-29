@@ -25,12 +25,9 @@ export abstract class OrigamiProgressOptions extends ɵReplaceableOptions {
   abstract readonly valueText: Signal<string | null>;
 
   /**
-   * Replaces all Progress Options with a structurally compatible result, without merging unused
-   * directive defaults.
-   * @param factory - Executes in Angular injection context; supply `value`, `max` and
-   *   `valueText`. Its signals are first read in the root's first host-binding pass, so they must
-   *   hold their values by then.
-   * @returns A local provider.
+   * Replaces these Options with the object `factory` returns; it may call `inject()`. The root's
+   * host bindings first read its signals in the first change detection, so they must hold their
+   * values by then.
    */
   static provideFactory(factory: () => OrigamiProgressOptions): Provider {
     return { provide: OrigamiProgressOptions, useFactory: factory };

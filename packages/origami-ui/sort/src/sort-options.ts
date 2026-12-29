@@ -29,15 +29,10 @@ export abstract class OrigamiSortOptions extends ɵReplaceableOptions {
   abstract readonly disabled: Signal<boolean>;
 
   /**
-   * Replaces all Sort Options with a structurally compatible result, without merging unused
-   * directive defaults.
-   * @param factory - Executes in Angular injection context; supply `sort`, `start`, `clearable`
-   *   and `disabled`. Its signals are first read by whichever comes first, a State read or a
-   *   header's or button's host bindings, which run in the first change detection at the latest,
-   *   so they must hold their values by then. `sort` may be a plain writable signal: a Sort
-   *   Button's write emits nothing from the unused directive's `sortChange`, so observe the signal
-   *   yourself.
-   * @returns A local provider.
+   * Replaces these Options with the object `factory` returns; it may call `inject()`. A State read
+   * or a header's or button's host bindings first read its signals, in the first change detection
+   * at the latest, so they must hold their values by then. A Sort Button's write to `sort` doesn't
+   * emit the unused directive's `sortChange`, so observe the signal yourself.
    */
   static provideFactory(factory: () => OrigamiSortOptions): Provider {
     return { provide: OrigamiSortOptions, useFactory: factory };

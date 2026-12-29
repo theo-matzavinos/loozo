@@ -10,11 +10,7 @@ export abstract class OrigamiTabsPanelOptions extends ɵReplaceableOptions {
   /** Effective DOM ID, named by the mounted Trigger's `aria-controls`. */
   abstract readonly id: Signal<string>;
 
-  /**
-   * Replaces all Panel Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply value and id.
-   * @returns A local provider; defaults on an unused directive cannot repair missing Options.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiTabsPanelOptions): Provider {
     return { provide: OrigamiTabsPanelOptions, useFactory: factory };
   }

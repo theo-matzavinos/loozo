@@ -45,12 +45,7 @@ export abstract class OrigamiTooltipOptions extends ɵReplaceableOptions {
    */
   abstract readonly openDelay: Signal<number>;
 
-  /**
-   * Replaces all root Options, without merging unused directive defaults.
-   * @param factory - Injection-context factory supplying `open`, `disabled` and `openDelay`.
-   *   Ordinary writable signals are valid.
-   * @returns A local provider; writes do not fabricate outputs from an unused directive model.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiTooltipOptions): Provider {
     return { provide: OrigamiTooltipOptions, useFactory: factory };
   }

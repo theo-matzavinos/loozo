@@ -40,11 +40,7 @@ export abstract class OrigamiDatePickerMultipleOptions extends ɵReplaceableOpti
   /** Opens and browses the bound Calendar without toggling; default false. */
   abstract readonly readonly: Signal<boolean>;
 
-  /**
-   * Replaces all Multiple date picker Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply every property.
-   * @returns A local provider. Ordinary writable signals do not emit an unused directive model's output.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiDatePickerMultipleOptions): Provider {
     return { provide: OrigamiDatePickerMultipleOptions, useFactory: factory };
   }

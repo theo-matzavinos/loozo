@@ -57,12 +57,7 @@ export abstract class OrigamiComboboxMultipleOptions<
    */
   abstract readonly disabled: Signal<boolean>;
 
-  /**
-   * Replaces multiple Combobox Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with another class on the same element, usually your own directive. */
   static provideExisting<T extends string | number | boolean>(
     type: () =>
       | Type<OrigamiComboboxMultipleOptions<T>>
@@ -71,13 +66,7 @@ export abstract class OrigamiComboboxMultipleOptions<
     return { provide: OrigamiComboboxMultipleOptions, useExisting: forwardRef(type) };
   }
 
-  /**
-   * Replaces all multiple Combobox Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply value, query, open and
-   *   disabled.
-   * @returns A local provider. Ordinary writable signals do not emit an unused directive model's
-   *   output.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory<T extends string | number | boolean>(
     factory: () => OrigamiComboboxMultipleOptions<T>,
   ): Provider {

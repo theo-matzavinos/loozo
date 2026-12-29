@@ -42,11 +42,7 @@ export abstract class OrigamiToggleGroupMultipleOptions extends ɵReplaceableOpt
   /** Arrow-key axis; default `horizontal`. Has no effect on a Toolbar Toggle Group, whose Toolbar's orientation applies. */
   abstract readonly orientation: Signal<OrigamiToggleGroupOrientation>;
 
-  /**
-   * Replaces all Multiple Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply value, disabled and orientation.
-   * @returns A local provider. Ordinary writable signals do not emit an unused directive model's output.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiToggleGroupMultipleOptions): Provider {
     return { provide: OrigamiToggleGroupMultipleOptions, useFactory: factory };
   }

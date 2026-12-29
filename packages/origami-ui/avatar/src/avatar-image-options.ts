@@ -14,12 +14,7 @@ export abstract class OrigamiAvatarImageOptions extends ɵReplaceableOptions {
    */
   abstract readonly src: Signal<string | null>;
 
-  /**
-   * Replaces the entire Avatar Image Options configuration without merging unused directive
-   * defaults.
-   * @param factory - Injection-context factory supplying `src`.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiAvatarImageOptions): Provider {
     return { provide: OrigamiAvatarImageOptions, useFactory: factory };
   }

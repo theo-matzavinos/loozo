@@ -48,12 +48,7 @@ export abstract class OrigamiSliderMultipleOptions extends ɵReplaceableOptions 
    */
   abstract readonly orientation: Signal<OrigamiSliderOrientation>;
 
-  /**
-   * Replaces all Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply value, minValue, maxValue,
-   *   step, minStepsBetweenThumbs, disabled and orientation.
-   * @returns A local provider. Ordinary writable signals do not emit an unused directive model's output.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiSliderMultipleOptions): Provider {
     return { provide: OrigamiSliderMultipleOptions, useFactory: factory };
   }

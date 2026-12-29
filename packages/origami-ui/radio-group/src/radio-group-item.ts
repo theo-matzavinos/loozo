@@ -34,12 +34,7 @@ export abstract class OrigamiRadioGroupItemOptions extends ɵReplaceableOptions 
    */
   abstract readonly focusableWhenDisabled: Signal<boolean>;
 
-  /**
-   * Replaces all item Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply value, disabled and
-   *   focusableWhenDisabled.
-   * @returns A local provider; unused directive defaults are not merged into the result.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiRadioGroupItemOptions): Provider {
     return { provide: OrigamiRadioGroupItemOptions, useFactory: factory };
   }

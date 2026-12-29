@@ -24,11 +24,7 @@ export abstract class OrigamiPresenceOptions extends ɵReplaceableOptions {
   /** Desired presence. The direct directive's model defaults to false. */
   abstract readonly present: Signal<boolean>;
 
-  /**
-   * Replaces effective Options with a structurally compatible factory result.
-   * @param factory - Runs in Angular injection context. All required fields must be supplied.
-   * @returns A local provider. Replacement signals do not emit unused directive-model outputs.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiPresenceOptions): Provider {
     return { provide: OrigamiPresenceOptions, useFactory: factory };
   }

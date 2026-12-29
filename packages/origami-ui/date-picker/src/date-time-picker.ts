@@ -62,11 +62,7 @@ export abstract class OrigamiDateTimePickerOptions extends ɵReplaceableOptions 
   /** The segments' hour cycle, 12 or 24; default null, the locale's. */
   abstract readonly hourCycle: Signal<12 | 24 | null>;
 
-  /**
-   * Replaces all Date-time picker Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply every property.
-   * @returns A local provider. Ordinary writable signals do not emit an unused directive model's output.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiDateTimePickerOptions): Provider {
     return { provide: OrigamiDateTimePickerOptions, useFactory: factory };
   }

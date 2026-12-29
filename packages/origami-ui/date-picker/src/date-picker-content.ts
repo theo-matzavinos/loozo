@@ -21,11 +21,7 @@ export abstract class OrigamiDatePickerContentOptions extends ɵReplaceableOptio
   /** Main-side separation in CSS pixels, direct default 0. */
   abstract readonly gap: Signal<number>;
 
-  /**
-   * Replaces every Content Option.
-   * @param factory - Runs in injection context; supply `id`, `side`, `align` and `gap`.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiDatePickerContentOptions): Provider {
     return { provide: OrigamiDatePickerContentOptions, useFactory: factory };
   }

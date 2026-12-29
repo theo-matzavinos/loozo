@@ -46,11 +46,8 @@ export abstract class OrigamiCheckboxOptions extends ɵReplaceableOptions {
   abstract readonly id: Signal<string>;
 
   /**
-   * Replaces all Checkbox Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply `checked`, `mixed`,
-   *   `disabled`, `focusableWhenDisabled` and `id`.
-   * @returns A local provider. Ordinary writable signals do not emit an unused directive model's
-   *   output, and `[formField]` binds the model of the directive it finds, not the replacement.
+   * Replaces these Options with the object `factory` returns; it may call `inject()`. `[formField]`
+   * still binds the model of the directive it finds, not the replacement.
    */
   static provideFactory(factory: () => OrigamiCheckboxOptions): Provider {
     return { provide: OrigamiCheckboxOptions, useFactory: factory };

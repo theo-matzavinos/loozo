@@ -22,23 +22,14 @@ export abstract class OrigamiReorderItemOptions<
   /** Blocks moving this item, combined with the root's disabled policy; other items still pass it. */
   abstract readonly disabled: Signal<boolean>;
 
-  /**
-   * Replaces item Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with another class on the same element, usually your own directive. */
   static provideExisting<T extends string | number | boolean>(
     type: () => Type<OrigamiReorderItemOptions<T>> | AbstractType<OrigamiReorderItemOptions<T>>,
   ): Provider {
     return { provide: OrigamiReorderItemOptions, useExisting: forwardRef(type) };
   }
 
-  /**
-   * Replaces all item Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply value, label and disabled.
-   * @returns A local provider; unused directive defaults are not merged into the result.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory<T extends string | number | boolean>(
     factory: () => OrigamiReorderItemOptions<T>,
   ): Provider {

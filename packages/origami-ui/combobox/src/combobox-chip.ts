@@ -25,23 +25,14 @@ export abstract class OrigamiComboboxChipOptions<
   /** The chosen value this chip shows, which removing it removes. Required: there is no default. */
   abstract readonly value: Signal<T>;
 
-  /**
-   * Replaces chip Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with another class on the same element, usually your own directive. */
   static provideExisting<T extends string | number | boolean>(
     type: () => Type<OrigamiComboboxChipOptions<T>> | AbstractType<OrigamiComboboxChipOptions<T>>,
   ): Provider {
     return { provide: OrigamiComboboxChipOptions, useExisting: forwardRef(type) };
   }
 
-  /**
-   * Replaces all chip Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply value.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory<T extends string | number | boolean>(
     factory: () => OrigamiComboboxChipOptions<T>,
   ): Provider {

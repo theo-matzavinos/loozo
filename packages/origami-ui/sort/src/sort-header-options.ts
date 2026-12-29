@@ -10,14 +10,11 @@ export abstract class OrigamiSortHeaderOptions extends ɵReplaceableOptions {
   abstract readonly column: Signal<string>;
 
   /**
-   * Replaces all Sort Header Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply `column`. Its signal is first
-   *   read by the first evaluation that needs the key: a header State read in the `<th>`'s content
-   *   (such as a link's `state.next()`), or the header's host bindings while the root has a sort,
-   *   whichever comes first, or else a press. Each runs after Angular has set the composer's own
-   *   inputs in that update pass, so the signal may read a required input of the composer; it
-   *   must hold its value by then.
-   * @returns A local provider; unused directive defaults are not merged into the result.
+   * Replaces these Options with the object `factory` returns; it may call `inject()`. `column` is
+   * first read when the key is needed: by a header State read in the `<th>`'s content, such as a
+   * link's `state.next()`, by the header's host bindings while the root has a sort, or by a press.
+   * Each runs after Angular has set the composer's inputs, so the signal may read a required input
+   * of the composer; it must hold its value by then.
    */
   static provideFactory(factory: () => OrigamiSortHeaderOptions): Provider {
     return { provide: OrigamiSortHeaderOptions, useFactory: factory };

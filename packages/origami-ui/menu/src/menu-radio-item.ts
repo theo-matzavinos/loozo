@@ -34,12 +34,7 @@ export abstract class OrigamiMenuRadioItemOptions extends ɵReplaceableOptions {
    */
   abstract readonly label: Signal<string | null>;
 
-  /**
-   * Replaces all radio item Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply `value`, `disabled` and
-   *   `label`.
-   * @returns A local provider; unused directive defaults are not merged into the result.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiMenuRadioItemOptions): Provider {
     return { provide: OrigamiMenuRadioItemOptions, useFactory: factory };
   }

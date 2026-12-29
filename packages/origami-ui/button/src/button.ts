@@ -18,12 +18,7 @@ export abstract class OrigamiButtonOptions extends ɵReplaceableOptions {
    */
   abstract readonly focusableWhenDisabled: Signal<boolean>;
 
-  /**
-   * Replaces all Button Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply `disabled` and
-   *   `focusableWhenDisabled`.
-   * @returns A local provider; unused directive defaults are not merged into the result.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiButtonOptions): Provider {
     return { provide: OrigamiButtonOptions, useFactory: factory };
   }

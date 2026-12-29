@@ -20,11 +20,7 @@ export abstract class OrigamiToolbarOptions extends ɵReplaceableOptions {
   /** Arrow-key axis and `aria-orientation`, also for Toolbar groups; default `horizontal`. */
   abstract readonly orientation: Signal<OrigamiToolbarOrientation>;
 
-  /**
-   * Replaces all Toolbar Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply orientation.
-   * @returns A local provider; unused directive defaults are not merged into the result.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiToolbarOptions): Provider {
     return { provide: OrigamiToolbarOptions, useFactory: factory };
   }

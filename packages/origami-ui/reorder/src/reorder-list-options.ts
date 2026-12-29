@@ -26,12 +26,9 @@ export abstract class OrigamiReorderListOptions<
   abstract readonly messages: Signal<OrigamiReorderMessages>;
 
   /**
-   * Replaces Reorder list Options with an existing compatible concrete or abstract provider. A
+   * Replaces these Options with another class on the same element, usually your own directive. A
    * composer under `[formField]` that provides itself must supply the very `value` model and
    * `disabled` input `[formField]` binds.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
    */
   static provideExisting<T extends string | number | boolean>(
     type: () => Type<OrigamiReorderListOptions<T>> | AbstractType<OrigamiReorderListOptions<T>>,
@@ -40,10 +37,8 @@ export abstract class OrigamiReorderListOptions<
   }
 
   /**
-   * Replaces all Reorder list Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply value, disabled and messages.
-   * @returns A local provider. Ordinary writable signals do not emit an unused directive model's
-   *   output, and `[formField]` binds the model of the directive it finds, not the replacement.
+   * Replaces these Options with the object `factory` returns; it may call `inject()`. `[formField]`
+   * still binds the model of the directive it finds, not the replacement.
    */
   static provideFactory<T extends string | number | boolean>(
     factory: () => OrigamiReorderListOptions<T>,

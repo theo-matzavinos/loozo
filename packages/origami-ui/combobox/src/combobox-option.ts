@@ -38,12 +38,7 @@ export abstract class OrigamiComboboxOptionOptions<
   /** Effective reactive DOM ID, which the input's `aria-activedescendant` names while it is highlighted. */
   abstract readonly id: Signal<string>;
 
-  /**
-   * Replaces option Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with another class on the same element, usually your own directive. */
   static provideExisting<T extends string | number | boolean>(
     type: () =>
       | Type<OrigamiComboboxOptionOptions<T>>
@@ -52,11 +47,7 @@ export abstract class OrigamiComboboxOptionOptions<
     return { provide: OrigamiComboboxOptionOptions, useExisting: forwardRef(type) };
   }
 
-  /**
-   * Replaces all option Options with a structurally compatible result.
-   * @param factory - Executes in Angular injection context; supply value, label, disabled and id.
-   * @returns A local provider; unused directive defaults are not merged into the result.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory<T extends string | number | boolean>(
     factory: () => OrigamiComboboxOptionOptions<T>,
   ): Provider {

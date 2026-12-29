@@ -21,11 +21,7 @@ export abstract class OrigamiAccordionSingleOptions extends ɵReplaceableOptions
   /** Whether a selected enabled item can request clearing to null; default false. */
   abstract readonly collapsible: Signal<boolean>;
 
-  /**
-   * Replaces all Single configuration with factory-owned signals.
-   * @param factory - Runs in injection context and must supply value, disabled and collapsible.
-   * @returns A local provider; writing replacement signals does not fabricate unused model outputs.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiAccordionSingleOptions): Provider {
     return { provide: OrigamiAccordionSingleOptions, useFactory: factory };
   }

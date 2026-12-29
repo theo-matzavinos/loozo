@@ -9,11 +9,7 @@ export abstract class OrigamiColorFieldInputOptions extends ɵReplaceableOptions
    */
   abstract readonly id: Signal<string>;
 
-  /**
-   * Replaces the Input Options without merging unused directive defaults.
-   * @param factory - Executes in Angular injection context; supply `id`.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiColorFieldInputOptions): Provider {
     return { provide: OrigamiColorFieldInputOptions, useFactory: factory };
   }

@@ -33,11 +33,7 @@ export abstract class OrigamiComboboxInputOptions extends ɵReplaceableOptions {
    */
   abstract readonly id: Signal<string>;
 
-  /**
-   * Replaces the input Options without merging unused directive defaults.
-   * @param factory - Injection-context factory supplying `id`.
-   * @returns A local provider.
-   */
+  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
   static provideFactory(factory: () => OrigamiComboboxInputOptions): Provider {
     return { provide: OrigamiComboboxInputOptions, useFactory: factory };
   }
