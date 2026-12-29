@@ -290,18 +290,17 @@ const calibrations = [
   },
   // Remove one open target's restriction at a time. Own navigation extends the link shape.
   ...[
-    ["own primary", "WithoutParams", "Search, Fragment"],
-    ["own params", "WithParams", "Params, Search, Fragment"],
-  ].map(([name, suffix, args]) => {
-    const header = `interface OwnLink${suffix}<${args}> extends UrlValues${suffix}<${args}> {`;
+    ["own primary", "OwnLinkWithParams"],
+    ["own params", "OwnNavigationWithoutParams"],
+  ].map(([name, nextInterface]) => {
+    // Match the end of the interface so edits to the field documentation don't affect the check.
+    const end = `}\ninterface ${nextInterface}<`;
 
     return {
       id: `a stored close admitted on ${name}`,
       file: "loozo-angular-router-_generated.d.ts",
-      find:
-        header +
-        "\n  /** Omitted: this exact declaration, not its pathless winner. */\n  readonly to?: undefined;\n  readonly close?: never;",
-      replace: header + "\n  readonly to?: undefined;",
+      find: "  readonly close?: never;\n" + end,
+      replace: end,
       catches: [`stored close with ${name} on link`, `stored close with ${name} on navigate`],
     };
   }),
