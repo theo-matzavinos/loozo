@@ -1606,92 +1606,92 @@ test("Z11: selectedOption() is the matching option's value, explicit label and d
   await expect(page.getByTestId("late-value")).toHaveText("string:z");
 });
 
-for (const name of ["select-factory", "select-existing"]) {
-  test(`Z12 O1 O3: ${name.replace("select-", "")} replacements of every host-composed part drive value, open, IDs, disabled policy and placement over the composed parts' contradicting own inputs, and the unused models emit nothing`, async ({
-    page,
-  }, info) => {
-    await fixture(page, "select", info);
+test("Z12 O1 O3: replacements of every host-composed part drive value, open, IDs, disabled policy and placement over the composed parts' contradicting own inputs, and the unused models emit nothing", async ({
+  page,
+}, info) => {
+  const name = "select-existing";
 
-    const co = (role: string) => page.locator(`[data-case="${name}"] [data-co="${role}"]`);
-    const trigger = co("trigger");
-    const content = co("content");
+  await fixture(page, "select", info);
 
-    // Before any action, every effective replacement contradicts the own inputs.
-    await expect(co("value")).toHaveText("number:2");
-    await expect(co("open")).toHaveText("false false");
-    await expect(co("disabled")).toHaveText("true");
-    expect(await shown(content)()).toBe(false);
-    await expect(trigger).toHaveAttribute("id", `${name}-trigger`);
-    await expect(trigger).toHaveAttribute("aria-controls", `${name}-content`);
-    await expect(content).toHaveAttribute("id", `${name}-content`);
-    // The Select's disabled with the replaced focusableWhenDisabled false: natively disabled.
-    await expect(trigger).toBeDisabled();
-    await expect(trigger).toHaveAttribute("aria-disabled", "true");
+  const co = (role: string) => page.locator(`[data-case="${name}"] [data-co="${role}"]`);
+  const trigger = co("trigger");
+  const content = co("content");
 
-    // Options registered from their wrapper's input: value, label, disabled and ID.
-    for (const code of [1, 2, 3]) {
-      await expect(co(`option-${code}`)).toHaveAttribute("id", `${name}-option-${code}`);
-    }
+  // Before any action, every effective replacement contradicts the own inputs.
+  await expect(co("value")).toHaveText("number:2");
+  await expect(co("open")).toHaveText("false false");
+  await expect(co("disabled")).toHaveText("true");
+  expect(await shown(content)()).toBe(false);
+  await expect(trigger).toHaveAttribute("id", `${name}-trigger`);
+  await expect(trigger).toHaveAttribute("aria-controls", `${name}-content`);
+  await expect(content).toHaveAttribute("id", `${name}-content`);
+  // The Select's disabled with the replaced focusableWhenDisabled false: natively disabled.
+  await expect(trigger).toBeDisabled();
+  await expect(trigger).toHaveAttribute("aria-disabled", "true");
 
-    await expect(co("option-2")).toHaveAttribute("aria-selected", "true");
-    await expect(co("option-1")).toHaveAttribute("aria-selected", "false");
-    await expect(co("option-1")).not.toHaveAttribute("aria-disabled", /.*/);
-    await expect(co("option-3")).toHaveAttribute("aria-disabled", "true");
-    await expect(co("selected")).toHaveText('{"value":2,"label":"Two","disabled":false}');
-    await expect(trigger).toHaveText("Two");
+  // Options registered from their wrapper's input: value, label, disabled and ID.
+  for (const code of [1, 2, 3]) {
+    await expect(co(`option-${code}`)).toHaveAttribute("id", `${name}-option-${code}`);
+  }
 
-    await co("enable").click();
-    await expect(co("disabled")).toHaveText("false");
-    await expect(trigger).toBeEnabled();
-    // The replaced Trigger disabled policy, never its own input; the Select stays enabled.
-    await co("trigger-disable").click();
-    await expect(trigger).toBeDisabled();
-    await expect(co("disabled")).toHaveText("false");
-    await co("trigger-disable").click();
-    await expect(trigger).toBeEnabled();
+  await expect(co("option-2")).toHaveAttribute("aria-selected", "true");
+  await expect(co("option-1")).toHaveAttribute("aria-selected", "false");
+  await expect(co("option-1")).not.toHaveAttribute("aria-disabled", /.*/);
+  await expect(co("option-3")).toHaveAttribute("aria-disabled", "true");
+  await expect(co("selected")).toHaveText('{"value":2,"label":"Two","disabled":false}');
+  await expect(trigger).toHaveText("Two");
 
-    // Opening writes the replaced open; Content takes the replaced placement.
-    await trigger.evaluate((node) => node.scrollIntoView({ block: "center", inline: "center" }));
-    await trigger.click();
-    await expect(co("open")).toHaveText("true true");
-    await expectOpen(trigger, content);
-    await expectActive(trigger, co("option-2"), content);
-    await expectPreferred(page, "inline-end", "center", 11, {
-      anchor: `${name}-trigger`,
-      content: `${name}-content`,
-    });
+  await co("enable").click();
+  await expect(co("disabled")).toHaveText("false");
+  await expect(trigger).toBeEnabled();
+  // The replaced Trigger disabled policy, never its own input; the Select stays enabled.
+  await co("trigger-disable").click();
+  await expect(trigger).toBeDisabled();
+  await expect(co("disabled")).toHaveText("false");
+  await co("trigger-disable").click();
+  await expect(trigger).toBeEnabled();
 
-    // Keys skip the disabled option; Enter writes the replaced value and closes.
-    await page.keyboard.press("ArrowDown");
-    await expectActive(trigger, co("option-2"), content);
-    await page.keyboard.press("ArrowUp");
-    await expectActive(trigger, co("option-1"), content);
-    await page.keyboard.press("Enter");
-    await expectClosed(trigger, content);
-    await expect(co("value")).toHaveText("number:1");
-    await expect(co("open")).toHaveText("false false");
-    await expect(co("selected")).toHaveText('{"value":1,"label":"One","disabled":false}');
-    await expect(trigger).toHaveText("One");
-
-    // A click on the disabled option does nothing; a click on another chooses it.
-    await trigger.click();
-    await expectActive(trigger, co("option-1"), content);
-    await co("option-3").click({ force: true });
-    await frames(page);
-    expect(await shown(content)()).toBe(true);
-    await expect(co("value")).toHaveText("number:1");
-    await co("option-2").click();
-    await expectClosed(trigger, content);
-    await expect(co("value")).toHaveText("number:2");
-    await expect(trigger).toBeFocused();
-
-    await co("ids").click();
-    await expect(trigger).toHaveAttribute("id", `${name}-trigger-changed`);
-    await expect(content).toHaveAttribute("id", `${name}-content-changed`);
-    await expect(trigger).toHaveAttribute("aria-controls", `${name}-content-changed`);
-    await expect(co("unused-outputs")).toHaveText("0");
+  // Opening writes the replaced open; Content takes the replaced placement.
+  await trigger.evaluate((node) => node.scrollIntoView({ block: "center", inline: "center" }));
+  await trigger.click();
+  await expect(co("open")).toHaveText("true true");
+  await expectOpen(trigger, content);
+  await expectActive(trigger, co("option-2"), content);
+  await expectPreferred(page, "inline-end", "center", 11, {
+    anchor: `${name}-trigger`,
+    content: `${name}-content`,
   });
-}
+
+  // Keys skip the disabled option; Enter writes the replaced value and closes.
+  await page.keyboard.press("ArrowDown");
+  await expectActive(trigger, co("option-2"), content);
+  await page.keyboard.press("ArrowUp");
+  await expectActive(trigger, co("option-1"), content);
+  await page.keyboard.press("Enter");
+  await expectClosed(trigger, content);
+  await expect(co("value")).toHaveText("number:1");
+  await expect(co("open")).toHaveText("false false");
+  await expect(co("selected")).toHaveText('{"value":1,"label":"One","disabled":false}');
+  await expect(trigger).toHaveText("One");
+
+  // A click on the disabled option does nothing; a click on another chooses it.
+  await trigger.click();
+  await expectActive(trigger, co("option-1"), content);
+  await co("option-3").click({ force: true });
+  await frames(page);
+  expect(await shown(content)()).toBe(true);
+  await expect(co("value")).toHaveText("number:1");
+  await co("option-2").click();
+  await expectClosed(trigger, content);
+  await expect(co("value")).toHaveText("number:2");
+  await expect(trigger).toBeFocused();
+
+  await co("ids").click();
+  await expect(trigger).toHaveAttribute("id", `${name}-trigger-changed`);
+  await expect(content).toHaveAttribute("id", `${name}-content-changed`);
+  await expect(trigger).toHaveAttribute("aria-controls", `${name}-content-changed`);
+  await expect(co("unused-outputs")).toHaveText("0");
+});
 
 function toppingParts(page: Page) {
   return {
@@ -2030,44 +2030,44 @@ test("Z16: ogSelectMultiple with [formField] on a number[] field writes and foll
   await expect(trigger).toBeEnabled();
 });
 
-for (const name of ["multiple-factory", "multiple-existing"]) {
-  test(`Z17 O1 O3: ${name.replace("multiple-", "")} replacement Options of a host-composed ogSelectMultiple drive value, open and disabled over its contradicting own inputs, and the unused models emit nothing`, async ({
-    page,
-  }, info) => {
-    await fixture(page, "select", info);
+test("Z17 O1 O3: replacement Options of a host-composed ogSelectMultiple drive value, open and disabled over its contradicting own inputs, and the unused models emit nothing", async ({
+  page,
+}, info) => {
+  const name = "multiple-existing";
 
-    const co = (role: string) => page.locator(`[data-case="${name}"] [data-co="${role}"]`);
-    const trigger = co("trigger");
-    const content = co("content");
+  await fixture(page, "select", info);
 
-    await expect(co("value")).toHaveText("2,7");
-    await expect(co("selected")).toHaveText("Two");
-    await expect(co("open")).toHaveText("false false");
-    await expect(co("disabled")).toHaveText("true");
-    await expect(trigger).toBeDisabled();
-    await expect(co("option-2")).toHaveAttribute("aria-selected", "true");
-    await expect(co("option-1")).toHaveAttribute("aria-selected", "false");
-    await expect(content).toHaveAttribute("aria-multiselectable", "true");
-    expect(await shown(content)()).toBe(false);
+  const co = (role: string) => page.locator(`[data-case="${name}"] [data-co="${role}"]`);
+  const trigger = co("trigger");
+  const content = co("content");
 
-    await co("enable").click();
-    await expect(trigger).toBeEnabled();
-    await trigger.click();
-    await expectOpen(trigger, content);
-    await expect(co("open")).toHaveText("true true");
-    await expectActive(trigger, co("option-2"), content);
-    await co("option-1").click();
-    await expect(co("value")).toHaveText("2,7,1");
-    await co("option-2").click();
-    await expect(co("value")).toHaveText("7,1");
-    await expect(co("selected")).toHaveText("One");
-    await expectOpen(trigger, content);
-    await page.keyboard.press("Escape");
-    await expectClosed(trigger, content);
-    await expect(co("open")).toHaveText("false false");
-    await expect(co("unused-outputs")).toHaveText("0");
-  });
-}
+  await expect(co("value")).toHaveText("2,7");
+  await expect(co("selected")).toHaveText("Two");
+  await expect(co("open")).toHaveText("false false");
+  await expect(co("disabled")).toHaveText("true");
+  await expect(trigger).toBeDisabled();
+  await expect(co("option-2")).toHaveAttribute("aria-selected", "true");
+  await expect(co("option-1")).toHaveAttribute("aria-selected", "false");
+  await expect(content).toHaveAttribute("aria-multiselectable", "true");
+  expect(await shown(content)()).toBe(false);
+
+  await co("enable").click();
+  await expect(trigger).toBeEnabled();
+  await trigger.click();
+  await expectOpen(trigger, content);
+  await expect(co("open")).toHaveText("true true");
+  await expectActive(trigger, co("option-2"), content);
+  await co("option-1").click();
+  await expect(co("value")).toHaveText("2,7,1");
+  await co("option-2").click();
+  await expect(co("value")).toHaveText("7,1");
+  await expect(co("selected")).toHaveText("One");
+  await expectOpen(trigger, content);
+  await page.keyboard.press("Escape");
+  await expectClosed(trigger, content);
+  await expect(co("open")).toHaveText("false false");
+  await expect(co("unused-outputs")).toHaveText("0");
+});
 
 test("Z18: the list takes the Trigger's static aria-label while nothing names it by aria-labelledby; Content's own static aria-label wins; a bound Trigger aria-label isn't copied; a Label or a Trigger that comes and goes updates it", async ({
   page,

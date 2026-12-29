@@ -16,10 +16,7 @@ import {
 import type { OrigamiDateTimePickerState } from "@loozo/origami-ui/date-picker";
 import { OrigamiField, OrigamiFieldLabel } from "@loozo/origami-ui/field";
 import { CalendarViewRows } from "./calendar-views.js";
-import {
-  DateTimePickerPrecedenceExisting,
-  DateTimePickerPrecedenceFactory,
-} from "./date-picker-date-time-precedence.js";
+import { DateTimePickerPrecedenceExisting } from "./date-picker-date-time-precedence.js";
 import { errorKinds } from "./error-kinds.js";
 
 // Date-time picker cases DP28–DP36 (section 27); DP37's replacements are in
@@ -48,7 +45,6 @@ function increment(value: number): number {
     OrigamiCalendarPrevious,
     OrigamiCalendarNext,
     CalendarViewRows,
-    DateTimePickerPrecedenceFactory,
     DateTimePickerPrecedenceExisting,
   ],
   template: `
@@ -175,7 +171,6 @@ function increment(value: number): number {
 
     <section>
       <h2>Replacement precedence</h2>
-      <date-time-picker-precedence-factory />
       <date-time-picker-precedence-existing />
     </section>
   `,

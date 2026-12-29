@@ -394,68 +394,68 @@ test("DP36 date-time picker and Signal Forms: focusBoundControl() focuses the fi
   await expect(page.getByTestId("t-touches")).toHaveText("0");
 });
 
-for (const name of ["date-time-picker-factory", "date-time-picker-existing"]) {
-  test(`DP37 O1 O3: ${name.replace("date-time-picker-", "")} replacements of the date-time root drive value, open, locale, precision, hour cycle, disabled and readonly over its contradicting own inputs, and the unused models emit nothing`, async ({
-    page,
-  }, info) => {
-    await fixture(page, "date-time-picker", info);
+test("DP37 O1 O3: replacements of the date-time root drive value, open, locale, precision, hour cycle, disabled and readonly over its contradicting own inputs, and the unused models emit nothing", async ({
+  page,
+}, info) => {
+  const name = "date-time-picker-existing";
 
-    const co = (role: string) => page.locator(`[data-case="${name}"] [data-co="${role}"]`);
-    const trigger = co("trigger");
-    const content = co("content");
-    const day = (date: string) => content.locator(`td[data-date="${date}"]`);
-    const isShown = () => content.evaluate((node) => node.matches(":popover-open"));
+  await fixture(page, "date-time-picker", info);
 
-    // en-US, 12-hour and minute precision over the own de-DE, 24-hour and second precision.
-    await expect(co("value")).toHaveText("2026-10-15T09:30 2026-10-15T09:30");
-    await expect(co("segments")).toHaveText("10/15/2026, 09:30 AM");
-    await expect(co("input").locator('[data-segment="second"]')).toHaveCount(0);
-    await expect(co("open")).toHaveText("false false");
-    await expect(co("policy")).toHaveText("true false");
-    await expect(co("lower-policy")).toHaveText("true false true");
-    await expect(co("unused-outputs")).toHaveText("0");
-    expect(await isShown()).toBe(false);
-    await expect(trigger).toBeDisabled();
+  const co = (role: string) => page.locator(`[data-case="${name}"] [data-co="${role}"]`);
+  const trigger = co("trigger");
+  const content = co("content");
+  const day = (date: string) => content.locator(`td[data-date="${date}"]`);
+  const isShown = () => content.evaluate((node) => node.matches(":popover-open"));
 
-    await co("disable").click();
-    await expect(co("policy")).toHaveText("false false");
-    await expect(co("lower-policy")).toHaveText("false false false");
-    await expect(trigger).toBeEnabled();
+  // en-US, 12-hour and minute precision over the own de-DE, 24-hour and second precision.
+  await expect(co("value")).toHaveText("2026-10-15T09:30 2026-10-15T09:30");
+  await expect(co("segments")).toHaveText("10/15/2026, 09:30 AM");
+  await expect(co("input").locator('[data-segment="second"]')).toHaveCount(0);
+  await expect(co("open")).toHaveText("false false");
+  await expect(co("policy")).toHaveText("true false");
+  await expect(co("lower-policy")).toHaveText("true false true");
+  await expect(co("unused-outputs")).toHaveText("0");
+  expect(await isShown()).toBe(false);
+  await expect(trigger).toBeDisabled();
 
-    await trigger.click();
-    await expect(co("open")).toHaveText("true true");
-    await expect.poll(isShown).toBe(true);
-    await expect(day("2026-10-15")).toBeFocused();
-    await expect(day("2026-10-15")).toHaveAttribute("aria-selected", "true");
-    await day("2026-10-20").click();
-    await expect(co("open")).toHaveText("false false");
-    await expect.poll(isShown).toBe(false);
-    await expect(co("value")).toHaveText("2026-10-20T09:30 2026-10-20T09:30");
-    await expect(co("segments")).toHaveText("10/20/2026, 09:30 AM");
-    await expect(trigger).toBeFocused();
+  await co("disable").click();
+  await expect(co("policy")).toHaveText("false false");
+  await expect(co("lower-policy")).toHaveText("false false false");
+  await expect(trigger).toBeEnabled();
 
-    // The replaced readonly, over the root's own true until now: browses, never chooses.
-    await co("readonly").click();
-    await expect(co("policy")).toHaveText("false true");
-    await expect(co("lower-policy")).toHaveText("false true false");
-    await trigger.click();
-    await expect(day("2026-10-20")).toBeFocused();
-    await expect(co("grid")).toHaveAttribute("aria-readonly", "true");
-    await day("2026-10-21").click();
-    await expect(co("open")).toHaveText("true true");
-    await expect(co("value")).toHaveText("2026-10-20T09:30 2026-10-20T09:30");
-    await page.keyboard.press("Escape");
-    await expect(co("open")).toHaveText("false false");
-    await expect(trigger).toBeFocused();
-    await co("readonly").click();
+  await trigger.click();
+  await expect(co("open")).toHaveText("true true");
+  await expect.poll(isShown).toBe(true);
+  await expect(day("2026-10-15")).toBeFocused();
+  await expect(day("2026-10-15")).toHaveAttribute("aria-selected", "true");
+  await day("2026-10-20").click();
+  await expect(co("open")).toHaveText("false false");
+  await expect.poll(isShown).toBe(false);
+  await expect(co("value")).toHaveText("2026-10-20T09:30 2026-10-20T09:30");
+  await expect(co("segments")).toHaveText("10/20/2026, 09:30 AM");
+  await expect(trigger).toBeFocused();
 
-    // Disabling the replaced picker while open closes it through the replaced open.
-    await trigger.click();
-    await expect(co("open")).toHaveText("true true");
-    await co("disable").evaluate((node) => (node as HTMLElement).click());
-    await expect(co("open")).toHaveText("false false");
-    await expect.poll(isShown).toBe(false);
-    await expect(trigger).toBeDisabled();
-    await expect(co("unused-outputs")).toHaveText("0");
-  });
-}
+  // The replaced readonly, over the root's own true until now: browses, never chooses.
+  await co("readonly").click();
+  await expect(co("policy")).toHaveText("false true");
+  await expect(co("lower-policy")).toHaveText("false true false");
+  await trigger.click();
+  await expect(day("2026-10-20")).toBeFocused();
+  await expect(co("grid")).toHaveAttribute("aria-readonly", "true");
+  await day("2026-10-21").click();
+  await expect(co("open")).toHaveText("true true");
+  await expect(co("value")).toHaveText("2026-10-20T09:30 2026-10-20T09:30");
+  await page.keyboard.press("Escape");
+  await expect(co("open")).toHaveText("false false");
+  await expect(trigger).toBeFocused();
+  await co("readonly").click();
+
+  // Disabling the replaced picker while open closes it through the replaced open.
+  await trigger.click();
+  await expect(co("open")).toHaveText("true true");
+  await co("disable").evaluate((node) => (node as HTMLElement).click());
+  await expect(co("open")).toHaveText("false false");
+  await expect.poll(isShown).toBe(false);
+  await expect(trigger).toBeDisabled();
+  await expect(co("unused-outputs")).toHaveText("0");
+});

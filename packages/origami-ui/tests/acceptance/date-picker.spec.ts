@@ -558,112 +558,109 @@ test("DP12 disabling an open picker closes it; focus in Content doesn't return t
   await expect(page.getByTestId("c-open")).toHaveText("true");
 });
 
-for (const name of ["date-picker-factory", "date-picker-existing"]) {
-  test(`DP13 O1 O3: ${name.replace("date-picker-", "")} replacements of every host-composed part drive value, open, locale, IDs, disabled and readonly policy and placement over the composed parts' contradicting own inputs, and the unused models emit nothing`, async ({
-    page,
-  }, info) => {
-    await fixture(page, "date-picker", info);
+test("DP13 O1 O3: replacements of every host-composed part drive value, open, locale, IDs, disabled and readonly policy and placement over the composed parts' contradicting own inputs, and the unused models emit nothing", async ({
+  page,
+}, info) => {
+  const name = "date-picker-existing";
 
-    const co = (role: string) => page.locator(`[data-case="${name}"] [data-co="${role}"]`);
-    const trigger = co("trigger");
-    const content = co("content");
-    const day = (date: string) => content.locator(`td[data-date="${date}"]`);
-    const isShown = () => content.evaluate((node) => node.matches(":popover-open"));
+  await fixture(page, "date-picker", info);
 
-    // Before any action, every effective replacement contradicts the own inputs.
-    await expect(co("value")).toHaveText("2026-10-15 2026-10-15");
-    await expect(co("open")).toHaveText("false false");
-    await expect(co("policy")).toHaveText("true false");
-    // The composed date field and the bridged Calendar take the replaced policies too.
-    await expect(co("lower-policy")).toHaveText("true false true");
-    await expect(co("unused-outputs")).toHaveText("0");
-    // The composed date field takes the replaced value and locale (en-US, not de-DE).
-    await expect(co("segments")).toHaveText("10/15/2026");
-    expect(await isShown()).toBe(false);
-    await expect(trigger).toHaveText("2026-10-15");
-    await expect(trigger).toHaveAttribute("id", `${name}-trigger`);
-    await expect(trigger).toHaveAttribute("aria-controls", `${name}-content`);
-    await expect(trigger).toHaveAttribute("aria-labelledby", `${name}-label ${name}-trigger`);
-    await expect(content).toHaveAttribute("id", `${name}-content`);
-    // The picker's replaced disabled, over the Trigger's own input too, with the replaced
-    // focusableWhenDisabled false over its own true: natively disabled.
-    await expect(trigger).toBeDisabled();
-    await expect(trigger).toHaveJSProperty("disabled", true);
-    await expect(trigger).toHaveAttribute("aria-disabled", "true");
+  const co = (role: string) => page.locator(`[data-case="${name}"] [data-co="${role}"]`);
+  const trigger = co("trigger");
+  const content = co("content");
+  const day = (date: string) => content.locator(`td[data-date="${date}"]`);
+  const isShown = () => content.evaluate((node) => node.matches(":popover-open"));
 
-    await co("disable").click();
-    await expect(co("policy")).toHaveText("false false");
-    await expect(co("lower-policy")).toHaveText("false false false");
-    await expect(trigger).toBeEnabled();
-    // The replaced Trigger disabled policy, never its own input; the picker stays enabled.
-    await co("trigger-disable").click();
-    await expect(trigger).toBeDisabled();
-    await expect(trigger).toHaveJSProperty("disabled", true);
-    await expect(co("policy")).toHaveText("false false");
-    await co("trigger-disable").click();
-    await expect(trigger).toBeEnabled();
+  // Before any action, every effective replacement contradicts the own inputs.
+  await expect(co("value")).toHaveText("2026-10-15 2026-10-15");
+  await expect(co("open")).toHaveText("false false");
+  await expect(co("policy")).toHaveText("true false");
+  // The composed date field and the bridged Calendar take the replaced policies too.
+  await expect(co("lower-policy")).toHaveText("true false true");
+  await expect(co("unused-outputs")).toHaveText("0");
+  // The composed date field takes the replaced value and locale (en-US, not de-DE).
+  await expect(co("segments")).toHaveText("10/15/2026");
+  expect(await isShown()).toBe(false);
+  await expect(trigger).toHaveText("2026-10-15");
+  await expect(trigger).toHaveAttribute("id", `${name}-trigger`);
+  await expect(trigger).toHaveAttribute("aria-controls", `${name}-content`);
+  await expect(trigger).toHaveAttribute("aria-labelledby", `${name}-label ${name}-trigger`);
+  await expect(content).toHaveAttribute("id", `${name}-content`);
+  // The picker's replaced disabled, over the Trigger's own input too, with the replaced
+  // focusableWhenDisabled false over its own true: natively disabled.
+  await expect(trigger).toBeDisabled();
+  await expect(trigger).toHaveJSProperty("disabled", true);
+  await expect(trigger).toHaveAttribute("aria-disabled", "true");
 
-    // Opening writes the replaced open; Content takes the replaced placement; the bridged
-    // Calendar binds the replaced value and gets the grid's focus.
-    await trigger.evaluate((node) => node.scrollIntoView({ block: "center", inline: "center" }));
-    await trigger.click();
-    await expect(co("open")).toHaveText("true true");
-    await expect.poll(isShown).toBe(true);
-    await expect(trigger).toHaveAttribute("aria-expanded", "true");
-    await expect(day("2026-10-15")).toBeFocused();
-    await expect(day("2026-10-15")).toHaveAttribute("aria-selected", "true");
-    await expect(content).toHaveAccessibleName("Departure");
-    await expectPreferred(page, "inline-end", "center", 11, {
-      anchor: `${name}-trigger`,
-      content: `${name}-content`,
-    });
+  await co("disable").click();
+  await expect(co("policy")).toHaveText("false false");
+  await expect(co("lower-policy")).toHaveText("false false false");
+  await expect(trigger).toBeEnabled();
+  // The replaced Trigger disabled policy, never its own input; the picker stays enabled.
+  await co("trigger-disable").click();
+  await expect(trigger).toBeDisabled();
+  await expect(trigger).toHaveJSProperty("disabled", true);
+  await expect(co("policy")).toHaveText("false false");
+  await co("trigger-disable").click();
+  await expect(trigger).toBeEnabled();
 
-    // A choice writes the replaced value and open, and focus returns to the Trigger.
-    await day("2026-10-20").click();
-    await expect(co("open")).toHaveText("false false");
-    await expect.poll(isShown).toBe(false);
-    await expect(co("value")).toHaveText("2026-10-20 2026-10-20");
-    await expect(co("segments")).toHaveText("10/20/2026");
-    await expect(trigger).toHaveText("2026-10-20");
-    await expect(trigger).toBeFocused();
-
-    // The replaced readonly, over the root's own true until now: opens and browses, never chooses.
-    await co("readonly").click();
-    await expect(co("policy")).toHaveText("false true");
-    await expect(co("lower-policy")).toHaveText("false true false");
-    await trigger.click();
-    await expect(day("2026-10-20")).toBeFocused();
-    await expect(co("grid")).toHaveAttribute("aria-readonly", "true");
-    await day("2026-10-21").click();
-    await expect(co("open")).toHaveText("true true");
-    await expect(co("value")).toHaveText("2026-10-20 2026-10-20");
-    await page.keyboard.press("Escape");
-    await expect(co("open")).toHaveText("false false");
-    await expect(trigger).toBeFocused();
-    await co("readonly").click();
-    await expect(co("policy")).toHaveText("false false");
-
-    // Disabling the replaced picker while open closes it through the replaced open.
-    await trigger.click();
-    await expect(co("open")).toHaveText("true true");
-    await co("disable").evaluate((node) => (node as HTMLElement).click());
-    await expect(co("open")).toHaveText("false false");
-    await expect.poll(isShown).toBe(false);
-    await expect(trigger).toBeDisabled();
-    await co("disable").click();
-    await expect(trigger).toBeEnabled();
-
-    await co("ids").click();
-    await expect(trigger).toHaveAttribute("id", `${name}-trigger-changed`);
-    await expect(content).toHaveAttribute("id", `${name}-content-changed`);
-    await expect(trigger).toHaveAttribute("aria-controls", `${name}-content-changed`);
-    await expect(trigger).toHaveAttribute(
-      "aria-labelledby",
-      `${name}-label ${name}-trigger-changed`,
-    );
-    await expect(co("unused-outputs")).toHaveText("0");
+  // Opening writes the replaced open; Content takes the replaced placement; the bridged
+  // Calendar binds the replaced value and gets the grid's focus.
+  await trigger.evaluate((node) => node.scrollIntoView({ block: "center", inline: "center" }));
+  await trigger.click();
+  await expect(co("open")).toHaveText("true true");
+  await expect.poll(isShown).toBe(true);
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await expect(day("2026-10-15")).toBeFocused();
+  await expect(day("2026-10-15")).toHaveAttribute("aria-selected", "true");
+  await expect(content).toHaveAccessibleName("Departure");
+  await expectPreferred(page, "inline-end", "center", 11, {
+    anchor: `${name}-trigger`,
+    content: `${name}-content`,
   });
-}
+
+  // A choice writes the replaced value and open, and focus returns to the Trigger.
+  await day("2026-10-20").click();
+  await expect(co("open")).toHaveText("false false");
+  await expect.poll(isShown).toBe(false);
+  await expect(co("value")).toHaveText("2026-10-20 2026-10-20");
+  await expect(co("segments")).toHaveText("10/20/2026");
+  await expect(trigger).toHaveText("2026-10-20");
+  await expect(trigger).toBeFocused();
+
+  // The replaced readonly, over the root's own true until now: opens and browses, never chooses.
+  await co("readonly").click();
+  await expect(co("policy")).toHaveText("false true");
+  await expect(co("lower-policy")).toHaveText("false true false");
+  await trigger.click();
+  await expect(day("2026-10-20")).toBeFocused();
+  await expect(co("grid")).toHaveAttribute("aria-readonly", "true");
+  await day("2026-10-21").click();
+  await expect(co("open")).toHaveText("true true");
+  await expect(co("value")).toHaveText("2026-10-20 2026-10-20");
+  await page.keyboard.press("Escape");
+  await expect(co("open")).toHaveText("false false");
+  await expect(trigger).toBeFocused();
+  await co("readonly").click();
+  await expect(co("policy")).toHaveText("false false");
+
+  // Disabling the replaced picker while open closes it through the replaced open.
+  await trigger.click();
+  await expect(co("open")).toHaveText("true true");
+  await co("disable").evaluate((node) => (node as HTMLElement).click());
+  await expect(co("open")).toHaveText("false false");
+  await expect.poll(isShown).toBe(false);
+  await expect(trigger).toBeDisabled();
+  await co("disable").click();
+  await expect(trigger).toBeEnabled();
+
+  await co("ids").click();
+  await expect(trigger).toHaveAttribute("id", `${name}-trigger-changed`);
+  await expect(content).toHaveAttribute("id", `${name}-content-changed`);
+  await expect(trigger).toHaveAttribute("aria-controls", `${name}-content-changed`);
+  await expect(trigger).toHaveAttribute("aria-labelledby", `${name}-label ${name}-trigger-changed`);
+  await expect(co("unused-outputs")).toHaveText("0");
+});
 
 test("DP14 field shape, server HTML and hydration of a closed picker: the Input group is the Field's control, the Trigger an action button named by its aria-label, which names Content", async ({
   page,
@@ -1224,86 +1221,84 @@ for (const mode of [
     browse: "2026-12",
   },
 ]) {
-  for (const variant of ["factory", "existing"]) {
-    const name = `${mode.name}-${variant}`;
+  test(`DP26 O1 O3: replacements of the ${mode.name} root drive value, open, disabled and readonly over its contradicting own inputs, and the unused models emit nothing`, async ({
+    page,
+  }, info) => {
+    const name = `${mode.name}-existing`;
 
-    test(`DP26 O1 O3: ${name} replacements of the ${mode.name} root drive value, open, disabled and readonly over its contradicting own inputs, and the unused models emit nothing`, async ({
-      page,
-    }, info) => {
-      await fixture(page, "date-picker", info);
+    await fixture(page, "date-picker", info);
 
-      const co = (role: string) => page.locator(`[data-case="${name}"] [data-co="${role}"]`);
-      const trigger = co("trigger");
-      const content = co("content");
-      const day = (date: string) => content.locator(`td[data-date="${date}"]`);
-      const isShown = () => content.evaluate((node) => node.matches(":popover-open"));
+    const co = (role: string) => page.locator(`[data-case="${name}"] [data-co="${role}"]`);
+    const trigger = co("trigger");
+    const content = co("content");
+    const day = (date: string) => content.locator(`td[data-date="${date}"]`);
+    const isShown = () => content.evaluate((node) => node.matches(":popover-open"));
 
-      // Before any action, every effective replacement contradicts the own inputs.
-      await expect(co("value")).toHaveText(`${mode.initial} ${mode.initial}`);
+    // Before any action, every effective replacement contradicts the own inputs.
+    await expect(co("value")).toHaveText(`${mode.initial} ${mode.initial}`);
+    await expect(co("open")).toHaveText("false false");
+    await expect(co("policy")).toHaveText("true false");
+    await expect(co("lower-policy")).toHaveText("true");
+    await expect(co("unused-outputs")).toHaveText("0");
+    expect(await isShown()).toBe(false);
+    await expect(trigger).toHaveText(mode.initial);
+    await expect(trigger).toBeDisabled();
+
+    await co("disable").click();
+    await expect(co("policy")).toHaveText("false false");
+    await expect(co("lower-policy")).toHaveText("false");
+    await expect(trigger).toBeEnabled();
+
+    // Opening writes the replaced open; the bridged Calendar binds the replaced value.
+    await trigger.click();
+    await expect(co("open")).toHaveText("true true");
+    await expect.poll(isShown).toBe(true);
+    await expect(day(mode.focused)).toBeFocused();
+    await expect(day(mode.focused)).toHaveAttribute("aria-selected", "true");
+    await expect(content).toHaveAccessibleName("Period");
+
+    for (const choice of mode.choices) {
+      await day(choice).click();
+    }
+
+    await expect(co("value")).toHaveText(`${mode.chosen} ${mode.chosen}`);
+
+    if (mode.closes) {
       await expect(co("open")).toHaveText("false false");
-      await expect(co("policy")).toHaveText("true false");
-      await expect(co("lower-policy")).toHaveText("true");
-      await expect(co("unused-outputs")).toHaveText("0");
-      expect(await isShown()).toBe(false);
-      await expect(trigger).toHaveText(mode.initial);
-      await expect(trigger).toBeDisabled();
-
-      await co("disable").click();
-      await expect(co("policy")).toHaveText("false false");
-      await expect(co("lower-policy")).toHaveText("false");
-      await expect(trigger).toBeEnabled();
-
-      // Opening writes the replaced open; the bridged Calendar binds the replaced value.
-      await trigger.click();
+    } else {
       await expect(co("open")).toHaveText("true true");
-      await expect.poll(isShown).toBe(true);
-      await expect(day(mode.focused)).toBeFocused();
-      await expect(day(mode.focused)).toHaveAttribute("aria-selected", "true");
-      await expect(content).toHaveAccessibleName("Period");
-
-      for (const choice of mode.choices) {
-        await day(choice).click();
-      }
-
-      await expect(co("value")).toHaveText(`${mode.chosen} ${mode.chosen}`);
-
-      if (mode.closes) {
-        await expect(co("open")).toHaveText("false false");
-      } else {
-        await expect(co("open")).toHaveText("true true");
-        await page.keyboard.press("Escape");
-        await expect(co("open")).toHaveText("false false");
-      }
-
-      await expect.poll(isShown).toBe(false);
-      await expect(trigger).toBeFocused();
-      await expect(trigger).toHaveText(mode.chosen);
-
-      // The replaced readonly, over the root's own true until now: opens and browses only.
-      await co("readonly").click();
-      await expect(co("policy")).toHaveText("false true");
-      await trigger.click();
-      await expect(co("open")).toHaveText("true true");
-      await expect(co("grid")).toHaveAttribute("aria-readonly", "true");
-      await day(mode.browse).click();
-      await day(mode.browse).click();
-      await expect(co("open")).toHaveText("true true");
-      await expect(co("value")).toHaveText(`${mode.chosen} ${mode.chosen}`);
       await page.keyboard.press("Escape");
       await expect(co("open")).toHaveText("false false");
-      await co("readonly").click();
-      await expect(co("policy")).toHaveText("false false");
+    }
 
-      // Disabling the replaced picker while open closes it through the replaced open.
-      await trigger.click();
-      await expect(co("open")).toHaveText("true true");
-      await co("disable").evaluate((node) => (node as HTMLElement).click());
-      await expect(co("open")).toHaveText("false false");
-      await expect.poll(isShown).toBe(false);
-      await expect(trigger).toBeDisabled();
-      await expect(co("unused-outputs")).toHaveText("0");
-    });
-  }
+    await expect.poll(isShown).toBe(false);
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveText(mode.chosen);
+
+    // The replaced readonly, over the root's own true until now: opens and browses only.
+    await co("readonly").click();
+    await expect(co("policy")).toHaveText("false true");
+    await trigger.click();
+    await expect(co("open")).toHaveText("true true");
+    await expect(co("grid")).toHaveAttribute("aria-readonly", "true");
+    await day(mode.browse).click();
+    await day(mode.browse).click();
+    await expect(co("open")).toHaveText("true true");
+    await expect(co("value")).toHaveText(`${mode.chosen} ${mode.chosen}`);
+    await page.keyboard.press("Escape");
+    await expect(co("open")).toHaveText("false false");
+    await co("readonly").click();
+    await expect(co("policy")).toHaveText("false false");
+
+    // Disabling the replaced picker while open closes it through the replaced open.
+    await trigger.click();
+    await expect(co("open")).toHaveText("true true");
+    await co("disable").evaluate((node) => (node as HTMLElement).click());
+    await expect(co("open")).toHaveText("false false");
+    await expect.poll(isShown).toBe(false);
+    await expect(trigger).toBeDisabled();
+    await expect(co("unused-outputs")).toHaveText("0");
+  });
 }
 
 for (const shape of [

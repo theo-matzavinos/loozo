@@ -1,13 +1,4 @@
-import {
-  Component,
-  Directive,
-  InjectionToken,
-  Service,
-  computed,
-  inject,
-  input,
-  signal,
-} from "@angular/core";
+import { Component, Directive, Service, computed, inject, input, signal } from "@angular/core";
 import {
   OrigamiMenu,
   OrigamiMenuContent,
@@ -28,10 +19,10 @@ import type { OrigamiPopoverAlign, OrigamiPopoverSide } from "@loozo/origami-ui/
 
 // MN16 (O1, O3): consumers compose every Menu part with Options through `hostDirectives`,
 // exposing its own inputs with contradicting values, and replace its Options with ordinary
-// signals: by factories in one case and by existing providers in the other. Trigger and Content
-// replace only the Menu's Options, never the Popover's they compose.
+// signals through `provideExisting`. Trigger and Content replace only the Menu's Options, never the
+// Popover's they compose.
 
-const MenuCaseLabel = new InjectionToken<string>("menu precedence case label");
+const caseLabel = "menu-existing";
 
 /** An action whose typeahead label differs from its text, so a search proves which one is read. */
 type Action = { readonly name: string; readonly text: string; readonly label: string };
@@ -45,7 +36,7 @@ const destination: Action = { name: "share", text: "Share", label: "Link" };
 /** Ordinary non-model replacement signals shared only by one consumer root. */
 @Service({ autoProvided: false })
 export class MenuPrecedenceSettings {
-  readonly label = inject(MenuCaseLabel);
+  readonly label = caseLabel;
   readonly open = signal(false);
   readonly disabled = signal(true);
   // Element IDs that match between server and client: derived from the case, not allocated.
@@ -92,105 +83,6 @@ const itemComposition = {
 };
 const linkComposition = { directive: OrigamiMenuLink, inputs: ["label"], outputs: ["select"] };
 const groupLabelComposition = { directive: OrigamiMenuGroupLabel, inputs: ["id"] };
-
-// ---- Factory providers ----
-
-@Directive({
-  selector: "[precedenceFactoryMenu]",
-  exportAs: "precedenceMenu",
-  hostDirectives: [rootComposition],
-  providers: [
-    MenuPrecedenceSettings,
-    OrigamiMenuOptions.provideFactory(() => inject(MenuPrecedenceSettings)),
-  ],
-})
-export class PrecedenceFactoryMenu {
-  readonly settings = inject(MenuPrecedenceSettings);
-  readonly state = inject(OrigamiMenuState);
-}
-
-@Directive({
-  selector: "button[precedenceFactoryMenuTrigger]",
-  hostDirectives: [triggerComposition],
-  providers: [
-    OrigamiMenuTriggerOptions.provideFactory(() => {
-      const settings = inject(MenuPrecedenceSettings);
-
-      return {
-        id: settings.triggerId,
-        disabled: settings.triggerDisabled,
-        focusableWhenDisabled: settings.focusableWhenDisabled,
-      };
-    }),
-  ],
-})
-export class PrecedenceFactoryMenuTrigger {}
-
-@Directive({
-  selector: "[precedenceFactoryMenuContent]",
-  hostDirectives: [contentComposition],
-  providers: [
-    OrigamiMenuContentOptions.provideFactory(() => {
-      const settings = inject(MenuPrecedenceSettings);
-
-      return {
-        id: settings.contentId,
-        side: settings.side,
-        align: settings.align,
-        gap: settings.gap,
-      };
-    }),
-  ],
-})
-export class PrecedenceFactoryMenuContent {}
-
-/** An item whose effective Options come from its own required `action` input. */
-@Directive({
-  selector: "button[precedenceFactoryMenuItem]",
-  hostDirectives: [itemComposition],
-  providers: [
-    OrigamiMenuItemOptions.provideFactory(() => {
-      const item = inject(PrecedenceFactoryMenuItem);
-
-      return {
-        disabled: computed(() => item.action().disabled),
-        label: computed(() => item.action().label),
-      };
-    }),
-  ],
-})
-export class PrecedenceFactoryMenuItem {
-  readonly action = input.required<Action & { readonly disabled: boolean }>();
-}
-
-/** A link whose effective Options come from its own required `destination` input. */
-@Directive({
-  selector: "a[precedenceFactoryMenuLink]",
-  hostDirectives: [linkComposition],
-  providers: [
-    OrigamiMenuLinkOptions.provideFactory(() => {
-      const link = inject(PrecedenceFactoryMenuLink);
-
-      return { label: computed(() => link.destination().label) };
-    }),
-  ],
-})
-export class PrecedenceFactoryMenuLink {
-  readonly destination = input.required<Action>();
-}
-
-@Directive({
-  selector: "[precedenceFactoryMenuGroupLabel]",
-  hostDirectives: [groupLabelComposition],
-  providers: [
-    OrigamiMenuGroupLabelOptions.provideFactory(() => ({
-      id: inject(MenuPrecedenceSettings).groupLabelId,
-    })),
-  ],
-})
-export class PrecedenceFactoryMenuGroupLabel {}
-
-// ---- Existing providers ----
 
 @Directive({
   selector: "[precedenceExistingMenu]",
@@ -267,26 +159,25 @@ export class PrecedenceExistingMenuGroupLabel implements OrigamiMenuGroupLabelOp
 
 // Every part exposes the composed directive's own inputs with values that contradict the
 // replacement. Those inputs must remain unused while a replacement is present.
-function menuTemplate(prefix: "precedenceFactoryMenu" | "precedenceExistingMenu"): string {
-  return `
-  <div ${prefix} #root="precedenceMenu" [open]="true" [disabled]="false"
+const menuTemplate = `
+  <div precedenceExistingMenu #root="precedenceMenu" [open]="true" [disabled]="false"
     (openChange)="root.settings.unusedOutputs.update(root.settings.increment)">
-    <button ${prefix}Trigger id="unused-direct-trigger" [disabled]="true" [focusableWhenDisabled]="true"
+    <button precedenceExistingMenuTrigger id="unused-direct-trigger" [disabled]="true" [focusableWhenDisabled]="true"
       class="anchor" data-co="trigger" [attr.data-testid]="root.settings.label + '-trigger'">
       Actions
     </button>
-    <div ${prefix}Content id="unused-direct-content" side="block-start" align="end" [gap]="99"
+    <div precedenceExistingMenuContent id="unused-direct-content" side="block-start" align="end" [gap]="99"
       class="surface" data-co="content" [attr.data-testid]="root.settings.label + '-content'">
       <div ogMenuGroup data-co="group">
-        <span ${prefix}GroupLabel id="unused-direct-label" data-co="group-label">Edit</span>
+        <span precedenceExistingMenuGroupLabel id="unused-direct-label" data-co="group-label">Edit</span>
         @for (action of actions; track action.name) {
-          <button ${prefix}Item [action]="action" [disabled]="!action.disabled" label="Unused"
+          <button precedenceExistingMenuItem [action]="action" [disabled]="!action.disabled" label="Unused"
             [attr.data-co]="action.name" (select)="root.settings.record(action.name)">
             {{ action.text }}
           </button>
         }
       </div>
-      <a ${prefix}Link [destination]="destination" label="Unused" data-co="share"
+      <a precedenceExistingMenuLink [destination]="destination" label="Unused" data-co="share"
         (select)="root.settings.record('share')">{{ destination.text }}</a>
     </div>
   </div>
@@ -301,7 +192,6 @@ function menuTemplate(prefix: "precedenceFactoryMenu" | "precedenceExistingMenu"
   </button>
   <button type="button" data-co="ids" (click)="root.settings.changeIds()">IDs</button>
 `;
-}
 
 const menuStyles = `
   :host { display: block; padding-block: 24px; }
@@ -311,30 +201,6 @@ const menuStyles = `
     background: #242424; color: #eee; border: 1px solid #888; }
   .surface:popover-open { display: flex; flex-direction: column; }
 `;
-
-/** Shared data of both cases. */
-abstract class MenuPrecedenceCase {
-  readonly actions = actions;
-  readonly destination = destination;
-}
-
-@Component({
-  selector: "menu-precedence-factory",
-  imports: [
-    OrigamiMenuGroup,
-    PrecedenceFactoryMenu,
-    PrecedenceFactoryMenuTrigger,
-    PrecedenceFactoryMenuContent,
-    PrecedenceFactoryMenuItem,
-    PrecedenceFactoryMenuLink,
-    PrecedenceFactoryMenuGroupLabel,
-  ],
-  providers: [{ provide: MenuCaseLabel, useValue: "menu-factory" }],
-  host: { "data-case": "menu-factory" },
-  template: menuTemplate("precedenceFactoryMenu"),
-  styles: menuStyles,
-})
-export class MenuPrecedenceFactory extends MenuPrecedenceCase {}
 
 @Component({
   selector: "menu-precedence-existing",
@@ -347,9 +213,11 @@ export class MenuPrecedenceFactory extends MenuPrecedenceCase {}
     PrecedenceExistingMenuLink,
     PrecedenceExistingMenuGroupLabel,
   ],
-  providers: [{ provide: MenuCaseLabel, useValue: "menu-existing" }],
-  host: { "data-case": "menu-existing" },
-  template: menuTemplate("precedenceExistingMenu"),
+  host: { "data-case": caseLabel },
+  template: menuTemplate,
   styles: menuStyles,
 })
-export class MenuPrecedenceExisting extends MenuPrecedenceCase {}
+export class MenuPrecedenceExisting {
+  readonly actions = actions;
+  readonly destination = destination;
+}

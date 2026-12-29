@@ -1,4 +1,4 @@
-import { Component, Directive, InjectionToken, Service, inject, signal } from "@angular/core";
+import { Component, Directive, Service, inject, signal } from "@angular/core";
 import { OrigamiCalendar, OrigamiCalendarGrid } from "@loozo/origami-ui/calendar";
 import {
   OrigamiDatePicker,
@@ -16,16 +16,16 @@ import type { OrigamiPopoverAlign, OrigamiPopoverSide } from "@loozo/origami-ui/
 import { CalendarViewRows } from "./calendar-views.js";
 
 // DP13 (O1, O3): consumers compose every Date picker part through `hostDirectives`, exposing its
-// own inputs with contradicting values, and replace its Options with ordinary signals: by
-// factories in one case and by existing providers in the other. Trigger and Content replace only
-// the picker's Options, never the Popover's they compose.
+// own inputs with contradicting values, and replace its Options with ordinary signals
+// through `provideExisting`. Trigger and Content replace only the picker's Options, never the
+// Popover's they compose.
 
-const DatePickerCaseLabel = new InjectionToken<string>("date picker precedence case label");
+const caseLabel = "date-picker-existing";
 
 /** Ordinary non-model replacement signals shared only by one consumer root. */
 @Service({ autoProvided: false })
 export class DatePickerPrecedenceSettings {
-  readonly label = inject(DatePickerCaseLabel);
+  readonly label = caseLabel;
   readonly value = signal<string | null>("2026-10-15");
   readonly open = signal(false);
   readonly disabled = signal(true);
@@ -61,61 +61,6 @@ const contentComposition = {
   directive: OrigamiDatePickerContent,
   inputs: ["id", "side", "align", "gap"],
 };
-
-// ---- Factory providers ----
-
-@Directive({
-  selector: "[precedenceFactoryDatePicker]",
-  exportAs: "precedenceDatePicker",
-  hostDirectives: [rootComposition],
-  providers: [
-    DatePickerPrecedenceSettings,
-    OrigamiDatePickerOptions.provideFactory(() => inject(DatePickerPrecedenceSettings)),
-  ],
-})
-export class PrecedenceFactoryDatePicker {
-  readonly settings = inject(DatePickerPrecedenceSettings);
-  readonly state = inject(OrigamiDatePickerState);
-  /** The composed date field's own State, a lower observation of the policies. */
-  readonly dateField = inject(OrigamiDateFieldState);
-}
-
-@Directive({
-  selector: "button[precedenceFactoryDatePickerTrigger]",
-  hostDirectives: [triggerComposition],
-  providers: [
-    OrigamiDatePickerTriggerOptions.provideFactory(() => {
-      const settings = inject(DatePickerPrecedenceSettings);
-
-      return {
-        id: settings.triggerId,
-        disabled: settings.triggerDisabled,
-        focusableWhenDisabled: settings.focusableWhenDisabled,
-      };
-    }),
-  ],
-})
-export class PrecedenceFactoryDatePickerTrigger {}
-
-@Directive({
-  selector: "[precedenceFactoryDatePickerContent]",
-  hostDirectives: [contentComposition],
-  providers: [
-    OrigamiDatePickerContentOptions.provideFactory(() => {
-      const settings = inject(DatePickerPrecedenceSettings);
-
-      return {
-        id: settings.contentId,
-        side: settings.side,
-        align: settings.align,
-        gap: settings.gap,
-      };
-    }),
-  ],
-})
-export class PrecedenceFactoryDatePickerContent {}
-
-// ---- Existing providers ----
 
 @Directive({
   selector: "[precedenceExistingDatePicker]",
@@ -169,19 +114,16 @@ export class PrecedenceExistingDatePickerContent implements OrigamiDatePickerCon
 
 // Every part exposes the composed directive's own inputs with values that contradict the
 // replacement. Those inputs must remain unused while a replacement is present.
-function datePickerTemplate(
-  prefix: "precedenceFactoryDatePicker" | "precedenceExistingDatePicker",
-): string {
-  return `
+const datePickerTemplate = `
   <div ogField>
     <span ogFieldLabel [id]="label + '-label'">Departure</span>
-    <div ${prefix} #root="precedenceDatePicker" value="2026-01-05" [open]="true" [disabled]="false"
+    <div precedenceExistingDatePicker #root="precedenceDatePicker" value="2026-01-05" [open]="true" [disabled]="false"
       [readonly]="true" locale="de-DE"
       (valueChange)="root.settings.unusedOutputs.update(root.settings.increment)"
       (openChange)="root.settings.unusedOutputs.update(root.settings.increment)">
-      <button ${prefix}Trigger id="unused-direct-trigger" [disabled]="true" [focusableWhenDisabled]="true" class="anchor"
+      <button precedenceExistingDatePickerTrigger id="unused-direct-trigger" [disabled]="true" [focusableWhenDisabled]="true" class="anchor"
         data-co="trigger" [attr.data-testid]="label + '-trigger'">{{ root.state.value() ?? "Choose" }}</button>
-      <div ${prefix}Content id="unused-direct-content" side="block-start" align="end" [gap]="99"
+      <div precedenceExistingDatePickerContent id="unused-direct-content" side="block-start" align="end" [gap]="99"
         class="surface" data-co="content" [attr.data-testid]="label + '-content'">
         <div ogCalendar #cal="ogCalendar" today="2026-10-27" locale="en-US">
           <table ogCalendarGrid calendarViewRows data-co="grid" [view]="cal.state.view()"
@@ -208,7 +150,6 @@ function datePickerTemplate(
   </button>
   <button type="button" data-co="ids" (click)="root.settings.changeIds()">IDs</button>
 `;
-}
 
 const datePickerStyles = `
   :host { display: block; padding-block: 24px; margin-block-end: 24rem; }
@@ -217,35 +158,6 @@ const datePickerStyles = `
   .surface { box-sizing: border-box; margin: 0; padding: 8px;
     background: #333333; color: inherit; border: 1px solid #777777; }
 `;
-
-/** Shared readouts of both cases. */
-abstract class DatePickerPrecedenceCase {
-  readonly label = inject(DatePickerCaseLabel);
-
-  /** The composed date field's segment text, joined. */
-  segments(parts: readonly OrigamiDateFieldPart[]): string {
-    return parts.map((part) => part.text).join("");
-  }
-}
-
-@Component({
-  selector: "date-picker-precedence-factory",
-  imports: [
-    OrigamiField,
-    OrigamiFieldLabel,
-    OrigamiCalendar,
-    OrigamiCalendarGrid,
-    CalendarViewRows,
-    PrecedenceFactoryDatePicker,
-    PrecedenceFactoryDatePickerTrigger,
-    PrecedenceFactoryDatePickerContent,
-  ],
-  providers: [{ provide: DatePickerCaseLabel, useValue: "date-picker-factory" }],
-  host: { "data-case": "date-picker-factory" },
-  template: datePickerTemplate("precedenceFactoryDatePicker"),
-  styles: datePickerStyles,
-})
-export class DatePickerPrecedenceFactory extends DatePickerPrecedenceCase {}
 
 @Component({
   selector: "date-picker-precedence-existing",
@@ -259,9 +171,15 @@ export class DatePickerPrecedenceFactory extends DatePickerPrecedenceCase {}
     PrecedenceExistingDatePickerTrigger,
     PrecedenceExistingDatePickerContent,
   ],
-  providers: [{ provide: DatePickerCaseLabel, useValue: "date-picker-existing" }],
-  host: { "data-case": "date-picker-existing" },
-  template: datePickerTemplate("precedenceExistingDatePicker"),
+  host: { "data-case": caseLabel },
+  template: datePickerTemplate,
   styles: datePickerStyles,
 })
-export class DatePickerPrecedenceExisting extends DatePickerPrecedenceCase {}
+export class DatePickerPrecedenceExisting {
+  readonly label = caseLabel;
+
+  /** The composed date field's segment text, joined. */
+  segments(parts: readonly OrigamiDateFieldPart[]): string {
+    return parts.map((part) => part.text).join("");
+  }
+}

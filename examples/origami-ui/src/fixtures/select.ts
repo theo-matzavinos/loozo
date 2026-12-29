@@ -23,12 +23,9 @@ import {
 } from "@loozo/origami-ui/tooltip";
 import { SelectFieldCases } from "./select-field";
 import { SelectMultipleCases } from "./select-multiple";
-import {
-  SelectMultiplePrecedenceExisting,
-  SelectMultiplePrecedenceFactory,
-} from "./select-multiple-precedence";
+import { SelectMultiplePrecedenceExisting } from "./select-multiple-precedence";
 import { SelectNamingCases } from "./select-naming";
-import { SelectPrecedenceExisting, SelectPrecedenceFactory } from "./select-precedence";
+import { SelectPrecedenceExisting } from "./select-precedence";
 
 // Select cases Z1–Z18. Controls the tests use as script actions are buttons.
 
@@ -76,11 +73,9 @@ const longOptions: readonly number[] = Array.from({ length: 111 }, (_, index) =>
     OrigamiTooltip,
     OrigamiTooltipTrigger,
     OrigamiTooltipContent,
-    SelectPrecedenceFactory,
     SelectPrecedenceExisting,
     SelectFieldCases,
     SelectMultipleCases,
-    SelectMultiplePrecedenceFactory,
     SelectMultiplePrecedenceExisting,
     SelectNamingCases,
   ],
@@ -345,7 +340,6 @@ const longOptions: readonly number[] = Array.from({ length: 111 }, (_, index) =>
 
     <section>
       <h2>Replaced Options over host-composed parts</h2>
-      <select-precedence-factory />
       <select-precedence-existing />
     </section>
 
@@ -354,7 +348,6 @@ const longOptions: readonly number[] = Array.from({ length: 111 }, (_, index) =>
     <select-multiple-cases />
     <section>
       <h2>Replaced Options over a host-composed multiple root</h2>
-      <select-multiple-precedence-factory />
       <select-multiple-precedence-existing />
     </section>
 

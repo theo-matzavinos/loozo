@@ -18,7 +18,7 @@ import {
   OrigamiPopoverTrigger,
 } from "@loozo/origami-ui/popover";
 import { ComboboxFieldCases } from "./combobox-field";
-import { ComboboxPrecedenceExisting, ComboboxPrecedenceFactory } from "./combobox-precedence";
+import { ComboboxPrecedenceExisting } from "./combobox-precedence";
 
 // Combobox cases. Controls the tests use as script actions are buttons. The consumer
 // filters the options by the query, as the Combobox leaves filtering to it.
@@ -82,7 +82,6 @@ function starts(name: string, query: string): boolean {
     OrigamiPopoverAnchor,
     OrigamiPopoverContent,
     ComboboxFieldCases,
-    ComboboxPrecedenceFactory,
     ComboboxPrecedenceExisting,
   ],
   template: `
@@ -386,7 +385,6 @@ function starts(name: string, query: string): boolean {
     </section>
 
     <combobox-field-cases />
-    <combobox-precedence-factory />
     <combobox-precedence-existing />
   `,
   styles: `

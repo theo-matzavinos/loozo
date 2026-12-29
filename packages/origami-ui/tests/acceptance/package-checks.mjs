@@ -104,6 +104,15 @@ for (const [entrypoint, expected] of Object.entries(inventory)) {
 
   assert.deepEqual(runtimeNames, valueNames.sort(), `${name} runtime exports`);
 
+  // A browser case replaces Options through one helper, usually `provideExisting`; both must work.
+  for (const optionsName of runtimeNames.filter((symbol) => symbol.endsWith("Options"))) {
+    const options = module[optionsName];
+    const source = () => options;
+
+    assert.equal(options.provideExisting(source).provide, options, optionsName);
+    assert.deepEqual(options.provideFactory(source), { provide: options, useFactory: source });
+  }
+
   // The Menubar's internal surface is exact, in declarations and at runtime: the control its
   // trigger composes, and Menu's handle and link class, all values.
   const exactInternal = {

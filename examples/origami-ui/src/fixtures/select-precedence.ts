@@ -1,13 +1,4 @@
-import {
-  Component,
-  Directive,
-  InjectionToken,
-  Service,
-  computed,
-  inject,
-  input,
-  signal,
-} from "@angular/core";
+import { Component, Directive, Service, computed, inject, input, signal } from "@angular/core";
 import {
   OrigamiSelect,
   OrigamiSelectContent,
@@ -22,11 +13,11 @@ import {
 import type { OrigamiPopoverAlign, OrigamiPopoverSide } from "@loozo/origami-ui/popover";
 
 // Z12 (O1, O3): consumers compose every Select part through `hostDirectives`, exposing its own
-// inputs with contradicting values, and replace its Options with ordinary signals: by factories
-// in one case and by existing providers in the other. Trigger and Content replace only the
-// Select's Options, never the Popover's they compose.
+// inputs with contradicting values, and replace its Options with ordinary signals through
+// `provideExisting`. Trigger and Content replace only the Select's Options, never the Popover's
+// they compose.
 
-const SelectCaseLabel = new InjectionToken<string>("select precedence case label");
+const caseLabel = "select-existing";
 
 type Size = { readonly code: number; readonly name: string; readonly disabled: boolean };
 
@@ -39,7 +30,7 @@ const sizes: readonly Size[] = [
 /** Ordinary non-model replacement signals shared only by one consumer root. */
 @Service({ autoProvided: false })
 export class SelectPrecedenceSettings {
-  readonly label = inject(SelectCaseLabel);
+  readonly label = caseLabel;
   readonly value = signal<number | null>(2);
   readonly open = signal(false);
   readonly disabled = signal(true);
@@ -77,81 +68,6 @@ const optionComposition = {
   directive: OrigamiSelectOption,
   inputs: ["value", "label", "disabled", "id"],
 };
-
-// ---- Factory providers ----
-
-@Directive({
-  selector: "[precedenceFactorySelect]",
-  exportAs: "precedenceSelect",
-  hostDirectives: [rootComposition],
-  providers: [
-    SelectPrecedenceSettings,
-    OrigamiSelectOptions.provideFactory(() => inject(SelectPrecedenceSettings)),
-  ],
-})
-export class PrecedenceFactorySelect {
-  readonly settings = inject(SelectPrecedenceSettings);
-  readonly state = inject<OrigamiSelectState<number>>(OrigamiSelectState);
-}
-
-@Directive({
-  selector: "button[precedenceFactorySelectTrigger]",
-  hostDirectives: [triggerComposition],
-  providers: [
-    OrigamiSelectTriggerOptions.provideFactory(() => {
-      const settings = inject(SelectPrecedenceSettings);
-
-      return {
-        id: settings.triggerId,
-        disabled: settings.triggerDisabled,
-        focusableWhenDisabled: settings.focusableWhenDisabled,
-      };
-    }),
-  ],
-})
-export class PrecedenceFactorySelectTrigger {}
-
-@Directive({
-  selector: "[precedenceFactorySelectContent]",
-  hostDirectives: [contentComposition],
-  providers: [
-    OrigamiSelectContentOptions.provideFactory(() => {
-      const settings = inject(SelectPrecedenceSettings);
-
-      return {
-        id: settings.contentId,
-        side: settings.side,
-        align: settings.align,
-        gap: settings.gap,
-      };
-    }),
-  ],
-})
-export class PrecedenceFactorySelectContent {}
-
-/** An option whose effective Options come from its own required `size` input. */
-@Directive({
-  selector: "[precedenceFactorySelectOption]",
-  hostDirectives: [optionComposition],
-  providers: [
-    OrigamiSelectOptionOptions.provideFactory(() => {
-      const option = inject(PrecedenceFactorySelectOption);
-      const label = inject(SelectCaseLabel);
-
-      return {
-        value: computed(() => option.size().code),
-        label: computed(() => option.size().name),
-        disabled: computed(() => option.size().disabled),
-        id: computed(() => `${label}-option-${option.size().code}`),
-      };
-    }),
-  ],
-})
-export class PrecedenceFactorySelectOption {
-  readonly size = input.required<Size>();
-}
-
-// ---- Existing providers ----
 
 @Directive({
   selector: "[precedenceExistingSelect]",
@@ -202,29 +118,27 @@ export class PrecedenceExistingSelectContent implements OrigamiSelectContentOpti
   providers: [OrigamiSelectOptionOptions.provideExisting(() => PrecedenceExistingSelectOption)],
 })
 export class PrecedenceExistingSelectOption implements OrigamiSelectOptionOptions<number> {
-  readonly #label = inject(SelectCaseLabel);
   readonly size = input.required<Size>();
   readonly value = computed(() => this.size().code);
   readonly label = computed(() => this.size().name);
   readonly disabled = computed(() => this.size().disabled);
-  readonly id = computed(() => `${this.#label}-option-${this.size().code}`);
+  readonly id = computed(() => `${caseLabel}-option-${this.size().code}`);
 }
 
 // Every part exposes the composed directive's own inputs with values that contradict the
 // replacement. Those inputs must remain unused while a replacement is present.
-function selectTemplate(prefix: "precedenceFactorySelect" | "precedenceExistingSelect"): string {
-  return `
-  <div ${prefix} #root="precedenceSelect" [value]="1" [open]="true" [disabled]="false"
+const selectTemplate = `
+  <div precedenceExistingSelect #root="precedenceSelect" [value]="1" [open]="true" [disabled]="false"
     (valueChange)="root.settings.unusedOutputs.update(root.settings.increment)"
     (openChange)="root.settings.unusedOutputs.update(root.settings.increment)">
-    <button ${prefix}Trigger id="unused-direct-trigger" [disabled]="true" [focusableWhenDisabled]="true"
+    <button precedenceExistingSelectTrigger id="unused-direct-trigger" [disabled]="true" [focusableWhenDisabled]="true"
       class="anchor" aria-label="Size" data-co="trigger" [attr.data-testid]="root.settings.label + '-trigger'">
       {{ root.state.selectedOption()?.label ?? "Choose" }}
     </button>
-    <div ${prefix}Content id="unused-direct-content" side="block-start" align="end" [gap]="99"
+    <div precedenceExistingSelectContent id="unused-direct-content" side="block-start" align="end" [gap]="99"
       class="surface" data-co="content" [attr.data-testid]="root.settings.label + '-content'">
       @for (size of sizes; track size.code) {
-        <div ${prefix}Option [size]="size" [value]="99" label="Unused" [disabled]="!size.disabled"
+        <div precedenceExistingSelectOption [size]="size" [value]="99" label="Unused" [disabled]="!size.disabled"
           id="unused-direct-option" [attr.data-co]="'option-' + size.code">{{ size.name }}</div>
       }
     </div>
@@ -241,7 +155,6 @@ function selectTemplate(prefix: "precedenceFactorySelect" | "precedenceExistingS
   </button>
   <button type="button" data-co="ids" (click)="root.settings.changeIds()">IDs</button>
 `;
-}
 
 const selectStyles = `
   :host { display: block; padding-block: 24px; }
@@ -251,8 +164,19 @@ const selectStyles = `
     background: #242424; color: #eee; border: 1px solid #888; }
 `;
 
-/** Shared readouts of both cases. */
-abstract class SelectPrecedenceCase {
+@Component({
+  selector: "select-precedence-existing",
+  imports: [
+    PrecedenceExistingSelect,
+    PrecedenceExistingSelectTrigger,
+    PrecedenceExistingSelectContent,
+    PrecedenceExistingSelectOption,
+  ],
+  host: { "data-case": caseLabel },
+  template: selectTemplate,
+  styles: selectStyles,
+})
+export class SelectPrecedenceExisting {
   readonly sizes = sizes;
 
   /** A value with its runtime type. */
@@ -268,33 +192,3 @@ abstract class SelectPrecedenceCase {
     return JSON.stringify(value);
   }
 }
-
-@Component({
-  selector: "select-precedence-factory",
-  imports: [
-    PrecedenceFactorySelect,
-    PrecedenceFactorySelectTrigger,
-    PrecedenceFactorySelectContent,
-    PrecedenceFactorySelectOption,
-  ],
-  providers: [{ provide: SelectCaseLabel, useValue: "select-factory" }],
-  host: { "data-case": "select-factory" },
-  template: selectTemplate("precedenceFactorySelect"),
-  styles: selectStyles,
-})
-export class SelectPrecedenceFactory extends SelectPrecedenceCase {}
-
-@Component({
-  selector: "select-precedence-existing",
-  imports: [
-    PrecedenceExistingSelect,
-    PrecedenceExistingSelectTrigger,
-    PrecedenceExistingSelectContent,
-    PrecedenceExistingSelectOption,
-  ],
-  providers: [{ provide: SelectCaseLabel, useValue: "select-existing" }],
-  host: { "data-case": "select-existing" },
-  template: selectTemplate("precedenceExistingSelect"),
-  styles: selectStyles,
-})
-export class SelectPrecedenceExisting extends SelectPrecedenceCase {}

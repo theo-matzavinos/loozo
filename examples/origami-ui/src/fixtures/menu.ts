@@ -37,7 +37,7 @@ import {
 } from "@loozo/origami-ui/tooltip";
 import { MenuCheckable } from "./menu-checkable";
 import { MenuLifecycle } from "./menu-lifecycle";
-import { MenuPrecedenceExisting, MenuPrecedenceFactory } from "./menu-precedence";
+import { MenuPrecedenceExisting } from "./menu-precedence";
 import { MenuRowActions } from "./menu-row-actions";
 import { MenuSubmenu } from "./menu-submenu";
 
@@ -84,7 +84,6 @@ function increment(value: number): number {
     MenuLifecycle,
     MenuCheckable,
     MenuSubmenu,
-    MenuPrecedenceFactory,
     MenuPrecedenceExisting,
     AppMenuItem,
   ],
@@ -288,7 +287,6 @@ function increment(value: number): number {
 
     <section>
       <h2>Precedence</h2>
-      <menu-precedence-factory />
       <menu-precedence-existing />
     </section>
   `,
