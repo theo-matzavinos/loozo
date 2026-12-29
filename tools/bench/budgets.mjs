@@ -25,9 +25,7 @@ function isRule(budget) {
 // file named by `source`.
 export function validateRules(metrics, source) {
   if (!Array.isArray(metrics)) {
-    throw new Error(
-      `${source} has no metric rules (results.metrics); it was written before the shared harness, so re-run the bench`,
-    );
+    throw new Error(`${source}'s metrics isn't a list of metric rules`);
   }
 
   const problems = [];

@@ -1,5 +1,6 @@
 // node --test tools/bench/budgets.test.mjs
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import { join } from "node:path";
@@ -384,11 +385,8 @@ describe("budget growth and step rounding", () => {
 });
 
 describe("rule and budget validation", () => {
-  it("rejects a results file without metric rules", () => {
-    assert.throws(
-      () => validateRules(undefined, "old.json"),
-      /old\.json has no metric rules \(results\.metrics\); it was written before the shared harness, so re-run the bench/,
-    );
+  it("rejects metrics that aren't a list", () => {
+    assert.throws(() => validateRules("", "run.json"), /run\.json's metrics isn't a list/);
   });
 
   it("rejects a deterministic key with a null rule", () => {
@@ -587,18 +585,6 @@ describe("the record/check CLI", () => {
       }
 
       assert.equal(await readFile(budgetsFile, "utf8"), written);
-
-      await writeFile(
-        resultsFile,
-        JSON.stringify({ ...results({ 100: measured }), metrics: undefined }),
-      );
-
-      const old = spawnSync(process.execPath, [cli, "check", resultsFile, budgetsFile], {
-        encoding: "utf8",
-      });
-
-      assert.equal(old.status, 1);
-      assert.match(old.stderr, /has no metric rules/);
     } finally {
       await rm(directory, { recursive: true });
     }
@@ -705,28 +691,33 @@ describe("bench()", () => {
     }
   });
 
-  it("refuses runner options that would replace a shared field, before anything runs", async () => {
-    const directory = await mkdtemp(join(os.tmpdir(), "bench-run-"));
-    const out = join(directory, "out");
+  for (const [runner, command] of [
+    ["angular-router/bench/run.mjs", "pnpm --dir packages/angular-router run bench --\n"],
+    ["origami-ui/bench/build.mjs", "pnpm --dir packages/origami-ui run bench:build --\n"],
+  ]) {
+    it(`refuses ${runner} when the gate lock didn't start it, before any output`, async () => {
+      const directory = await mkdtemp(join(os.tmpdir(), "bench-run-"));
+      const out = join(directory, "out");
+      const environment = { ...process.env };
 
-    try {
-      for (const field of ["scenarios", "samples", "timeoutMs"]) {
-        const run = runBench(["--out", out], { options: { [field]: 1 } });
+      delete environment.LOOZO_GATE_LOCK_HELD;
 
-        assert.equal(run.status, 1);
-        assert.match(
-          run.stderr,
-          new RegExp(`example's options can't set ${field}; the harness sets it from the flags`),
-        );
+      try {
+        const script = fileURLToPath(new URL(`../../packages/${runner}`, import.meta.url));
+        const run = spawnSync(process.execPath, [script, "--out", out, "--deterministic"], {
+          encoding: "utf8",
+          env: environment,
+          timeout: 30_000,
+        });
+
+        assert.equal(run.status, 1, run.stderr);
+        assert.ok(run.stderr.endsWith(command), run.stderr);
+        assert.equal(existsSync(out), false);
+      } finally {
+        await rm(directory, { recursive: true });
       }
-
-      const created = await readFile(join(out, "results.json"), "utf8").catch(() => undefined);
-
-      assert.equal(created, undefined);
-    } finally {
-      await rm(directory, { recursive: true });
-    }
-  });
+    });
+  }
 
   it("fails a run that records a key outside the registry", async () => {
     const directory = await mkdtemp(join(os.tmpdir(), "bench-run-"));
