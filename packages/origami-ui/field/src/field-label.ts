@@ -1,32 +1,12 @@
-import {
-  DestroyRef,
-  Directive,
-  ElementRef,
-  computed,
-  forwardRef,
-  inject,
-  input,
-} from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
-import { injectDeferred, injectUniqueId } from "@loozo/origami-ui/utils";
+import { DestroyRef, Directive, ElementRef, computed, inject, input } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
+import { injectDeferred, injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { FieldContext } from "./field";
 
 /** Effective Label identity. */
-export abstract class OrigamiFieldLabelOptions {
+export abstract class OrigamiFieldLabelOptions extends ɵReplaceableOptions {
   /** Effective DOM ID. */
   abstract readonly id: Signal<string>;
-
-  /**
-   * Substitutes the Label's entire effective Options.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiFieldLabelOptions> | AbstractType<OrigamiFieldLabelOptions>,
-  ): Provider {
-    return { provide: OrigamiFieldLabelOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Substitutes reactive Label identity.

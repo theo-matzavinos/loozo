@@ -5,11 +5,10 @@ import {
   HostAttributeToken,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import { OrigamiDateFieldInput } from "@loozo/origami-ui/date-field";
 import { ɵOrigamiFieldMembership } from "@loozo/origami-ui/field";
 import {
@@ -18,14 +17,19 @@ import {
   OrigamiPopoverTrigger,
   OrigamiPopoverTriggerOptions,
 } from "@loozo/origami-ui/popover";
-import { injectDeferred, injectUniqueId, ɵOrigamiDescribedBy } from "@loozo/origami-ui/utils";
+import {
+  injectDeferred,
+  injectUniqueId,
+  ɵOrigamiDescribedBy,
+  ɵReplaceableOptions,
+} from "@loozo/origami-ui/utils";
 import { DatePickerContext } from "./date-picker-context";
 
 /**
  * Substitutable Trigger identity and disabled policy; it supplies the composed Popover Trigger's
  * and Anchor's Options.
  */
-export abstract class OrigamiDatePickerTriggerOptions {
+export abstract class OrigamiDatePickerTriggerOptions extends ɵReplaceableOptions {
   /** Effective reactive DOM ID. Generated identity is only the direct directive's default. */
   abstract readonly id: Signal<string>;
   /**
@@ -39,19 +43,6 @@ export abstract class OrigamiDatePickerTriggerOptions {
    * blocked, but the button's own `(click)` listeners still run. Default false.
    */
   abstract readonly focusableWhenDisabled: Signal<boolean>;
-
-  /**
-   * Replaces Trigger Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () =>
-      | Type<OrigamiDatePickerTriggerOptions>
-      | AbstractType<OrigamiDatePickerTriggerOptions>,
-  ): Provider {
-    return { provide: OrigamiDatePickerTriggerOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces the entire Trigger Options configuration.

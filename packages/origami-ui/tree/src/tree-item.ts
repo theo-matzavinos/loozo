@@ -5,17 +5,16 @@ import {
   Service,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   linkedSignal,
   signal,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import { EventPhase } from "@angular/core/primitives/event-dispatch";
 import { OrigamiCollapsible, OrigamiCollapsibleOptions } from "@loozo/origami-ui/collapsible";
 import type { OrigamiCollapsibleHiding } from "@loozo/origami-ui/collapsible";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { TreeContext, hasFocus } from "./tree";
 import type { TreeItemRecord } from "./tree";
 
@@ -33,7 +32,7 @@ function replayed(event: Event): boolean {
  * registered in `ngOnInit`, after Angular set its inputs, so replacement Options may use required
  * inputs.
  */
-export abstract class OrigamiTreeItemOptions {
+export abstract class OrigamiTreeItemOptions extends ɵReplaceableOptions {
   /**
    * The value this item selects and, as a branch, expands: distinct across the whole tree,
    * lazily mounted items included, such as a path or a database ID rather than a name. Not
@@ -61,18 +60,6 @@ export abstract class OrigamiTreeItemOptions {
    * item is enabled; every collapsible ancestor needs it too.
    */
   abstract readonly hiding: Signal<OrigamiCollapsibleHiding>;
-
-  /**
-   * Replaces item Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiTreeItemOptions> | AbstractType<OrigamiTreeItemOptions>,
-  ): Provider {
-    return { provide: OrigamiTreeItemOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all item Options with a structurally compatible result.

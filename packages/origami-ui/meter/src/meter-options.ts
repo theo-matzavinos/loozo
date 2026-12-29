@@ -1,8 +1,8 @@
-import { forwardRef } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
+import { ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 
 /** Effective Meter configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiMeterOptions {
+export abstract class OrigamiMeterOptions extends ɵReplaceableOptions {
   /**
    * The measurement, required on the directive: a meter has no unknown state, so render your own
    * "no data" UI instead of a meter while there's no value. It renders clamped to the effective
@@ -27,18 +27,6 @@ export abstract class OrigamiMeterOptions {
    * included, is bound as given; the consumer owns its translation.
    */
   abstract readonly valueText: Signal<string | null>;
-
-  /**
-   * Replaces Meter Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiMeterOptions> | AbstractType<OrigamiMeterOptions>,
-  ): Provider {
-    return { provide: OrigamiMeterOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Meter Options with a structurally compatible result, without merging unused

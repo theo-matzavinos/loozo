@@ -7,41 +7,31 @@ import {
   PLATFORM_ID,
   afterRenderEffect,
   computed,
-  forwardRef,
   inject,
   input,
   signal,
   untracked,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import { isPlatformBrowser } from "@angular/common";
 import { ɵOrigamiFieldMembership } from "@loozo/origami-ui/field";
 import { OrigamiPopoverAnchor, OrigamiPopoverAnchorOptions } from "@loozo/origami-ui/popover";
-import { injectDeferred, injectUniqueId, ɵOrigamiDescribedBy } from "@loozo/origami-ui/utils";
+import {
+  injectDeferred,
+  injectUniqueId,
+  ɵOrigamiDescribedBy,
+  ɵReplaceableOptions,
+} from "@loozo/origami-ui/utils";
 import { AutocompleteContext } from "./autocomplete-context";
 import { replayed } from "./replayed";
 
 /** Substitutable input identity; it supplies the composed Popover Anchor's Options. */
-export abstract class OrigamiAutocompleteInputOptions {
+export abstract class OrigamiAutocompleteInputOptions extends ɵReplaceableOptions {
   /**
    * Effective reactive DOM ID, also the composed Popover Anchor's; a Field's `<label for>` names
    * it. Generated identity is only the direct directive's default.
    */
   abstract readonly id: Signal<string>;
-
-  /**
-   * Replaces input Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class; forward references
-   *   are supported.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () =>
-      | Type<OrigamiAutocompleteInputOptions>
-      | AbstractType<OrigamiAutocompleteInputOptions>,
-  ): Provider {
-    return { provide: OrigamiAutocompleteInputOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces the input Options without merging unused directive defaults.

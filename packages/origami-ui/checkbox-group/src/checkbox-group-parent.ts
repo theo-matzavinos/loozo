@@ -4,23 +4,22 @@ import {
   Service,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   linkedSignal,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import {
   OrigamiCheckbox,
   OrigamiCheckboxOptions,
   OrigamiCheckboxState,
   ɵOrigamiCheckboxPart,
 } from "@loozo/origami-ui/checkbox";
-import { injectDeferred, injectUniqueId } from "@loozo/origami-ui/utils";
+import { injectDeferred, injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { CheckboxGroupContext } from "./checkbox-group-context";
 
 /** Effective Parent configuration; its checked and mixed state are derived from the group. */
-export abstract class OrigamiCheckboxGroupParentOptions {
+export abstract class OrigamiCheckboxGroupParentOptions extends ɵReplaceableOptions {
   /** Blocks the Parent's user activation, combined with the root's disabled policy; default false. */
   abstract readonly disabled: Signal<boolean>;
   /**
@@ -31,20 +30,6 @@ export abstract class OrigamiCheckboxGroupParentOptions {
   abstract readonly focusableWhenDisabled: Signal<boolean>;
   /** The Parent's ID, which the composed Checkbox binds. */
   abstract readonly id: Signal<string>;
-
-  /**
-   * Replaces Parent Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () =>
-      | Type<OrigamiCheckboxGroupParentOptions>
-      | AbstractType<OrigamiCheckboxGroupParentOptions>,
-  ): Provider {
-    return { provide: OrigamiCheckboxGroupParentOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Parent Options with a structurally compatible result.

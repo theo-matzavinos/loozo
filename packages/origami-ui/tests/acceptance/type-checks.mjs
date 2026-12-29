@@ -207,6 +207,18 @@ OrigamiPopoverContentOptions.provideFactory(() => ({id: signal('only-id')}));
 class WrongExistingTrigger { readonly id = signal(1); readonly disabled = signal(false); readonly focusableWhenDisabled = signal(false); }
 // @ts-expect-error provideExisting checks the compatible forward-referenced class
 OrigamiPopoverTriggerOptions.provideExisting(() => WrongExistingTrigger);
+class PartialExistingTrigger { readonly id = signal('trigger'); readonly disabled = signal(false); }
+// @ts-expect-error provideExisting requires every member
+OrigamiPopoverTriggerOptions.provideExisting(() => PartialExistingTrigger);
+class EmptyExistingTrigger {}
+// @ts-expect-error provideExisting refuses an empty class
+OrigamiPopoverTriggerOptions.provideExisting(() => EmptyExistingTrigger);
+class ReadonlyExistingPopover { readonly open = computed(() => false); readonly disabled = signal(false); readonly dismissible = signal(true); }
+// @ts-expect-error provideExisting requires a writable open
+OrigamiPopoverOptions.provideExisting(() => ReadonlyExistingPopover);
+// Positive: a class with constructor parameters, resolved by dependency injection.
+class ExistingTriggerWithParameters { readonly id = signal('trigger'); readonly disabled = signal(false); readonly focusableWhenDisabled = signal(false); constructor(readonly label: string) {} }
+OrigamiPopoverTriggerOptions.provideExisting(() => ExistingTriggerWithParameters);
 // @ts-expect-error a Collapsible factory must supply every root field
 OrigamiCollapsibleOptions.provideFactory(() => ({expanded: signal(true)}));
 // @ts-expect-error missing Trigger identity cannot be repaired by lower defaults

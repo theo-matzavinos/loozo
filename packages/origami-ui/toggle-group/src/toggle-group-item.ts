@@ -5,12 +5,11 @@ import {
   Service,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   linkedSignal,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import { ɵOrigamiRovingFocusContext } from "@loozo/origami-ui/collection";
 import {
   OrigamiToggle,
@@ -18,7 +17,7 @@ import {
   OrigamiToggleState,
   ɵOrigamiToggleNotFormControl,
 } from "@loozo/origami-ui/toggle";
-import { injectDeferred, injectUniqueId } from "@loozo/origami-ui/utils";
+import { injectDeferred, injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { ToggleGroupContext } from "./toggle-group";
 
 /**
@@ -27,7 +26,7 @@ import { ToggleGroupContext } from "./toggle-group";
  * Other items read it only once the item has registered with the roving focus in `ngOnInit`,
  * after Angular set its inputs, so replacement Options may use required inputs.
  */
-export abstract class OrigamiToggleGroupItemOptions {
+export abstract class OrigamiToggleGroupItemOptions extends ɵReplaceableOptions {
   /** The value this item presses in its group. */
   abstract readonly value: Signal<string>;
   /**
@@ -44,18 +43,6 @@ export abstract class OrigamiToggleGroupItemOptions {
   abstract readonly focusableWhenDisabled: Signal<boolean>;
   /** The item's ID, which the composed Toggle binds as the button's host `id`. */
   abstract readonly id: Signal<string>;
-
-  /**
-   * Replaces item Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiToggleGroupItemOptions> | AbstractType<OrigamiToggleGroupItemOptions>,
-  ): Provider {
-    return { provide: OrigamiToggleGroupItemOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all item Options with a structurally compatible result.

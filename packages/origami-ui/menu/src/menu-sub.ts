@@ -4,18 +4,18 @@ import {
   ElementRef,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   model,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
 import { OrigamiPopover, OrigamiPopoverOptions } from "@loozo/origami-ui/popover";
+import { ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { OrigamiMenuState } from "./menu";
 import { MenuContext, MenuHost, MenuParent, MenuRootOptions } from "./menu-context";
 
 /** Effective submenu configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiMenuSubOptions {
+export abstract class OrigamiMenuSubOptions extends ɵReplaceableOptions {
   /**
    * Writable requested open state; the direct model defaults to false. Opening from the
    * sub-trigger, the mouse resting on it, a sibling submenu opening, the parent menu closing, the
@@ -31,18 +31,6 @@ export abstract class OrigamiMenuSubOptions {
    * default false. Becoming true closes an open submenu.
    */
   abstract readonly disabled: Signal<boolean>;
-
-  /**
-   * Replaces submenu Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiMenuSubOptions> | AbstractType<OrigamiMenuSubOptions>,
-  ): Provider {
-    return { provide: OrigamiMenuSubOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all submenu Options with a structurally compatible result.

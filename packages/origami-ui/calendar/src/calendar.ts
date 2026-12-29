@@ -6,17 +6,20 @@ import {
   Service,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   model,
   numberAttribute,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
 import { outputFromObservable } from "@angular/core/rxjs-interop";
 import type { FormValueControl } from "@angular/forms/signals";
 import { ɵrequestSingleSelection } from "@loozo/origami-ui/collection";
-import { injectDeferred, ɵcanonicalDay as canonicalDay } from "@loozo/origami-ui/utils";
+import {
+  injectDeferred,
+  ɵcanonicalDay as canonicalDay,
+  ɵReplaceableOptions,
+} from "@loozo/origami-ui/utils";
 import { monthOf } from "./calendar-date";
 import { CalendarContext, CalendarRootOptions } from "./calendar-context";
 import { CalendarPickerRegistration, injectCalendarPicker } from "./calendar-picker";
@@ -29,7 +32,7 @@ import { createSelectedDescription } from "./calendar-selected-description";
  * `YYYY`, Gregorian, years 0001–9999; they carry no time zone, and with four-digit years they
  * compare chronologically with `<`.
  */
-export abstract class OrigamiCalendarOptions {
+export abstract class OrigamiCalendarOptions extends ɵReplaceableOptions {
   /**
    * Writable chosen day, `YYYY-MM-DD`; the direct directive model defaults to null. Only a
    * user's choice of an enabled day writes it, and not while the root is disabled or readonly;
@@ -120,18 +123,6 @@ export abstract class OrigamiCalendarOptions {
    * Origami ships no translations: supply the text.
    */
   abstract readonly selectedDescription: Signal<string>;
-
-  /**
-   * Replaces Calendar Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiCalendarOptions> | AbstractType<OrigamiCalendarOptions>,
-  ): Provider {
-    return { provide: OrigamiCalendarOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Calendar Options with a structurally compatible result.

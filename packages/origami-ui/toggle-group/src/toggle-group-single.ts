@@ -4,7 +4,6 @@ import {
   ElementRef,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   model,
@@ -14,7 +13,7 @@ import { outputFromObservable } from "@angular/core/rxjs-interop";
 import type { FormValueControl } from "@angular/forms/signals";
 import { ɵOrigamiRovingFocusContext, ɵrequestSingleSelection } from "@loozo/origami-ui/collection";
 import { ɵOrigamiFieldMembership } from "@loozo/origami-ui/field";
-import { injectDeferred, ɵOrigamiDescribedBy } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵOrigamiDescribedBy, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import {
   OrigamiToggleGroupState,
   ownRovingFocus,
@@ -25,7 +24,7 @@ import {
 import type { OrigamiToggleGroupOrientation } from "./toggle-group";
 
 /** Effective Single configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiToggleGroupSingleOptions {
+export abstract class OrigamiToggleGroupSingleOptions extends ɵReplaceableOptions {
   /**
    * Writable pressed value; the direct directive model defaults to null. Null or a value no item
    * has presses nothing and is never normalized. External writes remain authoritative.
@@ -41,20 +40,6 @@ export abstract class OrigamiToggleGroupSingleOptions {
   abstract readonly orientation: Signal<OrigamiToggleGroupOrientation>;
   /** Whether activating the pressed item clears the value to null; default false, when it writes nothing. */
   abstract readonly deselectable: Signal<boolean>;
-
-  /**
-   * Replaces Single Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () =>
-      | Type<OrigamiToggleGroupSingleOptions>
-      | AbstractType<OrigamiToggleGroupSingleOptions>,
-  ): Provider {
-    return { provide: OrigamiToggleGroupSingleOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Single Options with a structurally compatible result.

@@ -5,19 +5,18 @@ import {
   afterRenderEffect,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   linkedSignal,
   untracked,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import {
   OrigamiCollapsible,
   OrigamiCollapsibleOptions,
   OrigamiCollapsibleState,
 } from "@loozo/origami-ui/collapsible";
-import { injectDeferred, injectUniqueValue } from "@loozo/origami-ui/utils";
+import { injectDeferred, injectUniqueValue, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { NavigationMenuContext } from "./navigation-menu";
 
 /**
@@ -25,25 +24,11 @@ import { NavigationMenuContext } from "./navigation-menu";
  * state, so replacing only these Options configures the item without lower Options. The lower
  * adapter resolves it after construction, when Angular has set the item's inputs.
  */
-export abstract class OrigamiNavigationMenuItemOptions {
+export abstract class OrigamiNavigationMenuItemOptions extends ɵReplaceableOptions {
   /** The value the root's `value` names to open this item. Values are distinct within a root. */
   abstract readonly value: Signal<string>;
   /** Blocks opening this item by activation and hover; the application can still open it. */
   abstract readonly disabled: Signal<boolean>;
-
-  /**
-   * Replaces item Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () =>
-      | Type<OrigamiNavigationMenuItemOptions>
-      | AbstractType<OrigamiNavigationMenuItemOptions>,
-  ): Provider {
-    return { provide: OrigamiNavigationMenuItemOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all item Options with a structurally compatible result.

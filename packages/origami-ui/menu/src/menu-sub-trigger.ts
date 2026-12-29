@@ -5,13 +5,12 @@ import {
   booleanAttribute,
   computed,
   effect,
-  forwardRef,
   inject,
   input,
   signal,
   untracked,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import { OrigamiButtonOptions } from "@loozo/origami-ui/button";
 import {
   OrigamiPopoverAnchor,
@@ -19,7 +18,7 @@ import {
   OrigamiPopoverTrigger,
   OrigamiPopoverTriggerOptions,
 } from "@loozo/origami-ui/popover";
-import { injectDeferred, injectUniqueId } from "@loozo/origami-ui/utils";
+import { injectDeferred, injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { OrigamiMenuState } from "./menu";
 import { rtl } from "./menu-content-context";
 import { MenuContext } from "./menu-context";
@@ -30,7 +29,7 @@ import { MenuItemContext } from "./menu-item-context";
  * Substitutable sub-trigger identity, disabled policy and typeahead text. Other parts read it only
  * once the sub-trigger has registered in `ngOnInit`, after Angular set its inputs.
  */
-export abstract class OrigamiMenuSubTriggerOptions {
+export abstract class OrigamiMenuSubTriggerOptions extends ɵReplaceableOptions {
   /** Effective reactive DOM ID, which also names the submenu (its Content's `aria-labelledby`). */
   abstract readonly id: Signal<string>;
   /**
@@ -44,18 +43,6 @@ export abstract class OrigamiMenuSubTriggerOptions {
    * text, whitespace collapsed, when a key is pressed.
    */
   abstract readonly label: Signal<string | null>;
-
-  /**
-   * Replaces sub-trigger Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiMenuSubTriggerOptions> | AbstractType<OrigamiMenuSubTriggerOptions>,
-  ): Provider {
-    return { provide: OrigamiMenuSubTriggerOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all sub-trigger Options with a structurally compatible result.

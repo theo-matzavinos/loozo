@@ -1,33 +1,15 @@
-import {
-  DestroyRef,
-  Directive,
-  ElementRef,
-  computed,
-  forwardRef,
-  inject,
-  input,
-} from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
-import { injectDeferred, injectUniqueId } from "@loozo/origami-ui/utils";
+import { DestroyRef, Directive, ElementRef, computed, inject, input } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
+import { injectDeferred, injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { PopoverContext, popoverOwnerOf } from "./popover";
 
 /**
  * Configuration of a Popover's Anchor. By default `ogPopoverAnchor` provides it from its own input.
  * On an element that is also the Trigger, the Trigger's `id` is used instead.
  */
-export abstract class OrigamiPopoverAnchorOptions {
+export abstract class OrigamiPopoverAnchorOptions extends ɵReplaceableOptions {
   /** The Anchor's DOM ID, unless the element is also the Trigger. */
   abstract readonly id: Signal<string>;
-
-  /**
-   * Replaces the Anchor's Options with another class on the same element.
-   * @param type - Returns that class, which implements these Options; it may be declared later.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiPopoverAnchorOptions> | AbstractType<OrigamiPopoverAnchorOptions>,
-  ): Provider {
-    return { provide: OrigamiPopoverAnchorOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces the Anchor's Options.

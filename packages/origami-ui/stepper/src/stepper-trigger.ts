@@ -4,20 +4,19 @@ import {
   ElementRef,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import { OrigamiButton, OrigamiButtonOptions } from "@loozo/origami-ui/button";
-import { injectDeferred, injectUniqueId } from "@loozo/origami-ui/utils";
+import { injectDeferred, injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { StepperContext } from "./stepper-context";
 
 /**
  * Effective Trigger configuration. Other parts read it only once the Trigger has registered in
  * `ngOnInit`, after Angular set its inputs, so replacement Options may use required inputs.
  */
-export abstract class OrigamiStepperTriggerOptions {
+export abstract class OrigamiStepperTriggerOptions extends ɵReplaceableOptions {
   /** The value of the Step this Trigger makes current and mirrors. */
   abstract readonly value: Signal<string>;
   /** Effective DOM ID, named by its Step's `aria-labelledby` while it is the first registered Trigger with that value. */
@@ -29,18 +28,6 @@ export abstract class OrigamiStepperTriggerOptions {
    * still run. Default false.
    */
   abstract readonly focusableWhenDisabled: Signal<boolean>;
-
-  /**
-   * Replaces Trigger Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiStepperTriggerOptions> | AbstractType<OrigamiStepperTriggerOptions>,
-  ): Provider {
-    return { provide: OrigamiStepperTriggerOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Trigger Options with a structurally compatible result.

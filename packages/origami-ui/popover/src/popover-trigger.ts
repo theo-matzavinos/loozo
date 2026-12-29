@@ -4,20 +4,19 @@ import {
   ElementRef,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import { OrigamiButton, OrigamiButtonOptions } from "@loozo/origami-ui/button";
-import { injectDeferred, injectUniqueId } from "@loozo/origami-ui/utils";
+import { injectDeferred, injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { PopoverContext } from "./popover";
 
 /**
  * Configuration of a Popover's Trigger. By default `ogPopoverTrigger` provides it from its own
  * inputs.
  */
-export abstract class OrigamiPopoverTriggerOptions {
+export abstract class OrigamiPopoverTriggerOptions extends ɵReplaceableOptions {
   /** The Trigger's DOM ID, also when its element is the Anchor too. */
   abstract readonly id: Signal<string>;
   /**
@@ -31,16 +30,6 @@ export abstract class OrigamiPopoverTriggerOptions {
    * Popover, but your own `(click)` listeners on it run.
    */
   abstract readonly focusableWhenDisabled: Signal<boolean>;
-
-  /**
-   * Replaces the Trigger's Options with another class on the same element.
-   * @param type - Returns that class, which implements these Options; it may be declared later.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiPopoverTriggerOptions> | AbstractType<OrigamiPopoverTriggerOptions>,
-  ): Provider {
-    return { provide: OrigamiPopoverTriggerOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces the Trigger's Options.

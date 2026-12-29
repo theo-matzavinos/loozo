@@ -5,40 +5,27 @@ import {
   Service,
   computed,
   effect,
-  forwardRef,
   inject,
   input,
   untracked,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import {
   OrigamiPresence,
   OrigamiPresenceOptions,
   OrigamiPresenceState,
 } from "@loozo/origami-ui/presence";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { ToastRegionContext } from "./toast-region";
 import type { OrigamiToastRecord } from "./toaster";
 
 /** Whole, substitutable Toast configuration, resolved after construction. */
-export abstract class OrigamiToastOptions {
+export abstract class OrigamiToastOptions extends ɵReplaceableOptions {
   /**
    * The record this element renders, one of its region's `state.toasts()`. Required; the record's
    * id is read live, so render the list with `track toast.id` to keep each element with its toast.
    */
   abstract readonly toast: Signal<OrigamiToastRecord<unknown>>;
-
-  /**
-   * Replaces the Toast's Options with an existing compatible provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class; supports forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiToastOptions> | AbstractType<OrigamiToastOptions>,
-  ): Provider {
-    return { provide: OrigamiToastOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces the Toast's Options, without merging unused directive defaults.

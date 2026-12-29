@@ -5,13 +5,12 @@ import {
   Service,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import { outputFromObservable } from "@angular/core/rxjs-interop";
-import { injectDeferred, injectUniqueId } from "@loozo/origami-ui/utils";
+import { injectDeferred, injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { Subject } from "rxjs";
 import type { Observable } from "rxjs";
 import type { AutocompleteItemRegistration } from "./autocomplete-context";
@@ -19,7 +18,7 @@ import { injectItemContext } from "./autocomplete-list-scope";
 import { replayed } from "./replayed";
 
 /** Effective Item configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiAutocompleteItemOptions {
+export abstract class OrigamiAutocompleteItemOptions extends ɵReplaceableOptions {
   /**
    * The text choosing this item writes as the root's value; default null, an item that only acts
    * through `chosen` and leaves the text as it is.
@@ -29,18 +28,6 @@ export abstract class OrigamiAutocompleteItemOptions {
   abstract readonly disabled: Signal<boolean>;
   /** Effective reactive DOM ID, which the input's `aria-activedescendant` names while it is highlighted. */
   abstract readonly id: Signal<string>;
-
-  /**
-   * Replaces Item Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiAutocompleteItemOptions> | AbstractType<OrigamiAutocompleteItemOptions>,
-  ): Provider {
-    return { provide: OrigamiAutocompleteItemOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Item Options with a structurally compatible result.

@@ -1,11 +1,11 @@
-import { forwardRef } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
+import { ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 
 /**
  * Effective `ogAvatarImage` configuration, replaced as a whole rather than merged with unused
  * defaults.
  */
-export abstract class OrigamiAvatarImageOptions {
+export abstract class OrigamiAvatarImageOptions extends ɵReplaceableOptions {
   /**
    * Effective image URL or data URI; null or `""` means no image: status `"idle"`, no `src`
    * attribute and no request. The direct directive input defaults to null. Each change of its
@@ -13,18 +13,6 @@ export abstract class OrigamiAvatarImageOptions {
    * reads `"loading"`.
    */
   abstract readonly src: Signal<string | null>;
-
-  /**
-   * Replaces Avatar Image Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class; forward references
-   *   are supported.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiAvatarImageOptions> | AbstractType<OrigamiAvatarImageOptions>,
-  ): Provider {
-    return { provide: OrigamiAvatarImageOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces the entire Avatar Image Options configuration without merging unused directive

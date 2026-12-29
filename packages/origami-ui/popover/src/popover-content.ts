@@ -6,19 +6,23 @@ import {
   Service,
   afterEveryRender,
   computed,
-  forwardRef,
   inject,
   input,
   signal,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import {
   OrigamiPresence,
   OrigamiPresenceOptions,
   OrigamiPresenceState,
   ɵOrigamiPresencePresentation,
 } from "@loozo/origami-ui/presence";
-import { injectDeferred, injectUniqueId, ɵOrigamiPresentationScope } from "@loozo/origami-ui/utils";
+import {
+  injectDeferred,
+  injectUniqueId,
+  ɵOrigamiPresentationScope,
+  ɵReplaceableOptions,
+} from "@loozo/origami-ui/utils";
 import { PopoverContext } from "./popover";
 
 /**
@@ -45,7 +49,7 @@ export type OrigamiPopoverAlign = "start" | "center" | "end";
  * }));
  * ```
  */
-export abstract class OrigamiPopoverContentOptions {
+export abstract class OrigamiPopoverContentOptions extends ɵReplaceableOptions {
   /** Content's DOM ID. The Trigger's `aria-controls` names it while Content is mounted. */
   abstract readonly id: Signal<string>;
   /**
@@ -60,16 +64,6 @@ export abstract class OrigamiPopoverContentOptions {
    * and nonnegative: reading any other value throws a `RangeError`.
    */
   abstract readonly gap: Signal<number>;
-
-  /**
-   * Replaces Content's Options with another class on the same element.
-   * @param type - Returns that class, which implements these Options; it may be declared later.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiPopoverContentOptions> | AbstractType<OrigamiPopoverContentOptions>,
-  ): Provider {
-    return { provide: OrigamiPopoverContentOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces Content's Options.

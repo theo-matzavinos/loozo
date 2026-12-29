@@ -7,20 +7,24 @@ import {
   Service,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   afterNextRender,
   input,
   model,
   signal,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
 import { isPlatformServer } from "@angular/common";
 import type {
   OrigamiPresenceState,
   ɵOrigamiPresencePresentation,
 } from "@loozo/origami-ui/presence";
-import { injectDeferred, ɵOrigamiLayer, ɵOrigamiPresentationScope } from "@loozo/origami-ui/utils";
+import {
+  injectDeferred,
+  ɵOrigamiLayer,
+  ɵOrigamiPresentationScope,
+  ɵReplaceableOptions,
+} from "@loozo/origami-ui/utils";
 import type { ɵOrigamiIntent } from "@loozo/origami-ui/utils";
 import { ɵOrigamiFloating } from "./floating";
 import type { ɵOrigamiFloatingPoint } from "./floating";
@@ -33,7 +37,7 @@ import type { OrigamiPopoverTriggerOptions } from "./popover-trigger";
  * a replacement, the Popover reads and writes the replacement's `open`, so the directive's own `open`
  * and `openChange` don't follow it.
  */
-export abstract class OrigamiPopoverOptions {
+export abstract class OrigamiPopoverOptions extends ɵReplaceableOptions {
   /**
    * The requested open state, default false. The Trigger, Escape and an outside press write it.
    * Content can still be hidden while it is true.
@@ -50,16 +54,6 @@ export abstract class OrigamiPopoverOptions {
    * own Trigger ignores this flag, and so does setting `open` to false.
    */
   abstract readonly dismissible: Signal<boolean>;
-
-  /**
-   * Replaces the Popover's Options with another class on the same element.
-   * @param type - Returns that class, which implements these Options; it may be declared later.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiPopoverOptions> | AbstractType<OrigamiPopoverOptions>,
-  ): Provider {
-    return { provide: OrigamiPopoverOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces the Popover's Options.

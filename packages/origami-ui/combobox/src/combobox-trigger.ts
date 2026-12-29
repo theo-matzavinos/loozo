@@ -1,28 +1,16 @@
-import { Directive, computed, forwardRef, inject, input } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import { Directive, computed, inject, input } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import { OrigamiPopoverTrigger, OrigamiPopoverTriggerOptions } from "@loozo/origami-ui/popover";
-import { injectUniqueId } from "@loozo/origami-ui/utils";
+import { injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { ComboboxContext } from "./combobox-context";
 
 /**
  * Substitutable Trigger identity; it supplies the composed Popover Trigger's Options, whose
  * disabled state is the Combobox's.
  */
-export abstract class OrigamiComboboxTriggerOptions {
+export abstract class OrigamiComboboxTriggerOptions extends ɵReplaceableOptions {
   /** Effective reactive DOM ID. Generated identity is only the direct directive's default. */
   abstract readonly id: Signal<string>;
-
-  /**
-   * Replaces Trigger Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class; forward references
-   *   are supported.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiComboboxTriggerOptions> | AbstractType<OrigamiComboboxTriggerOptions>,
-  ): Provider {
-    return { provide: OrigamiComboboxTriggerOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces the Trigger Options without merging unused directive defaults.

@@ -1,15 +1,7 @@
-import {
-  Directive,
-  computed,
-  forwardRef,
-  inject,
-  input,
-  numberAttribute,
-  signal,
-} from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import { Directive, computed, inject, input, numberAttribute, signal } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import { OrigamiButton, OrigamiButtonOptions } from "@loozo/origami-ui/button";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { PaginationContext } from "./pagination-context";
 import { pageTarget } from "./pagination-math";
 
@@ -17,25 +9,12 @@ import { pageTarget } from "./pagination-math";
  * Effective configuration of a page item or page link, replaced as a whole rather than merged
  * with unused defaults. `ogPaginationItem` and `ogPaginationLink` share it.
  */
-export abstract class OrigamiPaginationItemOptions {
+export abstract class OrigamiPaginationItemOptions extends ɵReplaceableOptions {
   /**
    * The page this control stands for, from 1, required on the directives; floored. A page item
    * whose page isn't one of the pages is disabled; a page link with such a page is never marked.
    */
   abstract readonly page: Signal<number>;
-
-  /**
-   * Replaces page item or page link Options with an existing compatible concrete or abstract
-   * provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiPaginationItemOptions> | AbstractType<OrigamiPaginationItemOptions>,
-  ): Provider {
-    return { provide: OrigamiPaginationItemOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all page item or page link Options with a structurally compatible result.

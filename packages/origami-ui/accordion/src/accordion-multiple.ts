@@ -1,15 +1,7 @@
-import {
-  Directive,
-  Service,
-  booleanAttribute,
-  forwardRef,
-  inject,
-  input,
-  model,
-} from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import { Directive, Service, booleanAttribute, inject, input, model } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
 import { ɵrequestMultipleSelection } from "@loozo/origami-ui/collection";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import {
   OrigamiAccordionOptions,
   OrigamiAccordionState,
@@ -19,26 +11,13 @@ import {
 
 /**
  * Effective Multiple configuration; it does not contain Single's collapsible property.
- * Helper providers replace configuration locally.
+ * Helper providers replace configuration locally; it is resolved after construction.
  */
-export abstract class OrigamiAccordionMultipleOptions {
+export abstract class OrigamiAccordionMultipleOptions extends ɵReplaceableOptions {
   /** Writable readonly-array selection, default empty. Unknown values/order persist; user toggles allocate new arrays. */
   abstract readonly value: WritableSignal<readonly string[]>;
   /** Root user-request disabled policy, default false; external selection writes remain authoritative. */
   abstract readonly disabled: Signal<boolean>;
-
-  /**
-   * Replaces all Multiple configuration with an existing provider.
-   * @param type - Compatible concrete or abstract class supplier, allowing forward references.
-   * @returns A local provider resolved after construction.
-   */
-  static provideExisting(
-    type: () =>
-      | Type<OrigamiAccordionMultipleOptions>
-      | AbstractType<OrigamiAccordionMultipleOptions>,
-  ): Provider {
-    return { provide: OrigamiAccordionMultipleOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Multiple configuration without merging unused defaults.

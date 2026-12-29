@@ -4,15 +4,14 @@ import {
   Service,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   model,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
 import { outputFromObservable } from "@angular/core/rxjs-interop";
 import { OrigamiButton, OrigamiButtonOptions } from "@loozo/origami-ui/button";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import type { Observable } from "rxjs";
 import { MenuItemContext } from "./menu-item-context";
 
@@ -20,7 +19,7 @@ import { MenuItemContext } from "./menu-item-context";
  * Effective checkbox item configuration. Other parts read it only once the item has registered in
  * `ngOnInit`, after Angular set its inputs, so replacement Options may use required inputs.
  */
-export abstract class OrigamiMenuCheckboxItemOptions {
+export abstract class OrigamiMenuCheckboxItemOptions extends ɵReplaceableOptions {
   /**
    * Writable checked state; the direct model defaults to false. A click, Enter or Space on the
    * enabled item flips it; external writes remain authoritative, also while disabled.
@@ -37,18 +36,6 @@ export abstract class OrigamiMenuCheckboxItemOptions {
    * when a key is pressed.
    */
   abstract readonly label: Signal<string | null>;
-
-  /**
-   * Replaces checkbox item Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiMenuCheckboxItemOptions> | AbstractType<OrigamiMenuCheckboxItemOptions>,
-  ): Provider {
-    return { provide: OrigamiMenuCheckboxItemOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all checkbox item Options with a structurally compatible result.

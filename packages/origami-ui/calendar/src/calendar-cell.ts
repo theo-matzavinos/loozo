@@ -4,12 +4,11 @@ import {
   ElementRef,
   ErrorHandler,
   computed,
-  forwardRef,
   inject,
   input,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
-import { injectDeferred, ɵOrigamiDescribedBy } from "@loozo/origami-ui/utils";
+import type { Provider, Signal } from "@angular/core";
+import { injectDeferred, ɵOrigamiDescribedBy, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { CalendarContext } from "./calendar-context";
 import { levelOf } from "./calendar-grid-model";
 
@@ -17,7 +16,7 @@ import { levelOf } from "./calendar-grid-model";
  * Effective cell configuration. Other parts read it only once the cell has registered in
  * `ngOnInit`, after Angular set its inputs, so replacement Options may use required inputs.
  */
-export abstract class OrigamiCalendarCellOptions {
+export abstract class OrigamiCalendarCellOptions extends ɵReplaceableOptions {
   /**
    * The cell's date at the level of the root's current view: a day `YYYY-MM-DD` (days), a month
    * `YYYY-MM` (months) or a year `YYYY` (years), usually the `date` of a `state.weeks()`,
@@ -26,18 +25,6 @@ export abstract class OrigamiCalendarCellOptions {
    * when the cell registers, and the cell is inert while its level isn't the view's.
    */
   abstract readonly date: Signal<string>;
-
-  /**
-   * Replaces cell Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiCalendarCellOptions> | AbstractType<OrigamiCalendarCellOptions>,
-  ): Provider {
-    return { provide: OrigamiCalendarCellOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all cell Options with a structurally compatible result.

@@ -3,24 +3,23 @@ import {
   Service,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   model,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
 import { outputFromObservable } from "@angular/core/rxjs-interop";
 import type { FormValueControl } from "@angular/forms/signals";
 import type { OrigamiDateRange } from "@loozo/origami-ui/calendar";
 import { OrigamiPopover, OrigamiPopoverOptions } from "@loozo/origami-ui/popover";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { DatePickerContext, DatePickerRootOptions } from "./date-picker-context";
 
 /**
  * Effective `ogDatePickerRange` configuration, replaced as a whole rather than merged with unused
  * defaults.
  */
-export abstract class OrigamiDatePickerRangeOptions {
+export abstract class OrigamiDatePickerRangeOptions extends ɵReplaceableOptions {
   /**
    * Writable chosen range, `{ start, end }` of `YYYY-MM-DD` days in chronological order, or null;
    * the direct directive model defaults to null. Only the second choice in the bound
@@ -41,18 +40,6 @@ export abstract class OrigamiDatePickerRangeOptions {
   abstract readonly disabled: Signal<boolean>;
   /** Opens and browses the bound Calendar without choosing; default false. */
   abstract readonly readonly: Signal<boolean>;
-
-  /**
-   * Replaces Range date picker Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiDatePickerRangeOptions> | AbstractType<OrigamiDatePickerRangeOptions>,
-  ): Provider {
-    return { provide: OrigamiDatePickerRangeOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Range date picker Options with a structurally compatible result.

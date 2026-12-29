@@ -1,26 +1,14 @@
-import { DestroyRef, Directive, computed, forwardRef, inject, input } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
-import { injectDeferred, injectUniqueId } from "@loozo/origami-ui/utils";
+import { DestroyRef, Directive, computed, inject, input } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
+import { injectDeferred, injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { TabsContext } from "./tabs";
 
 /** Effective Panel configuration, used for visibility and mounted-only associations. */
-export abstract class OrigamiTabsPanelOptions {
+export abstract class OrigamiTabsPanelOptions extends ɵReplaceableOptions {
   /** The value whose selection shows this Panel and whose Trigger labels it. */
   abstract readonly value: Signal<string>;
   /** Effective DOM ID, named by the mounted Trigger's `aria-controls`. */
   abstract readonly id: Signal<string>;
-
-  /**
-   * Replaces Panel Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiTabsPanelOptions> | AbstractType<OrigamiTabsPanelOptions>,
-  ): Provider {
-    return { provide: OrigamiTabsPanelOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Panel Options with a structurally compatible result.

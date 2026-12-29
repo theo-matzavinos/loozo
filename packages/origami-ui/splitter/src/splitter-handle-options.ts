@@ -1,5 +1,5 @@
-import { forwardRef } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
+import { ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 
 /**
  * Which of a Handle's two panels is its primary one, in DOM order, also in right-to-left text:
@@ -8,7 +8,7 @@ import type { AbstractType, Provider, Signal, Type } from "@angular/core";
 export type OrigamiSplitterHandlePrimary = "before" | "after";
 
 /** Effective Handle configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiSplitterHandleOptions {
+export abstract class OrigamiSplitterHandleOptions extends ɵReplaceableOptions {
   /**
    * The panel whose size the Handle reports as its value, names in `aria-controls`, and collapses
    * or restores with Enter; direct default `before`. Any other value is `before`.
@@ -19,18 +19,6 @@ export abstract class OrigamiSplitterHandleOptions {
    * layout writes remain authoritative.
    */
   abstract readonly disabled: Signal<boolean>;
-
-  /**
-   * Replaces Handle Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiSplitterHandleOptions> | AbstractType<OrigamiSplitterHandleOptions>,
-  ): Provider {
-    return { provide: OrigamiSplitterHandleOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Handle Options with a structurally compatible result.

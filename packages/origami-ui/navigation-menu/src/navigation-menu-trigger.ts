@@ -4,23 +4,23 @@ import {
   ElementRef,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import {
   OrigamiCollapsibleTrigger,
   OrigamiCollapsibleTriggerOptions,
 } from "@loozo/origami-ui/collapsible";
-import { injectUniqueId } from "@loozo/origami-ui/utils";
+import { injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { NavigationMenuItemContext } from "./navigation-menu-item";
 
 /**
  * Effective upper Trigger identity and disabled focusability, forwarded to the composed
- * Collapsible Trigger Options token. Helper providers replace them locally.
+ * Collapsible Trigger Options token. Helper providers replace them locally, with no lower Options to
+ * replace.
  */
-export abstract class OrigamiNavigationMenuTriggerOptions {
+export abstract class OrigamiNavigationMenuTriggerOptions extends ɵReplaceableOptions {
   /** Authoritative reactive DOM ID for this Trigger and its mounted Panel's labelling association. */
   abstract readonly id: Signal<string>;
   /**
@@ -29,19 +29,6 @@ export abstract class OrigamiNavigationMenuTriggerOptions {
    * `(click)` listeners still run. Default false.
    */
   abstract readonly focusableWhenDisabled: Signal<boolean>;
-
-  /**
-   * Replaces upper Trigger configuration; no lower Options replacement is required.
-   * @param type - Compatible concrete or abstract class supplier, allowing forward references.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () =>
-      | Type<OrigamiNavigationMenuTriggerOptions>
-      | AbstractType<OrigamiNavigationMenuTriggerOptions>,
-  ): Provider {
-    return { provide: OrigamiNavigationMenuTriggerOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces upper Trigger configuration as a whole.

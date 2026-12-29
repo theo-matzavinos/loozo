@@ -4,21 +4,20 @@ import {
   ElementRef,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   model,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
 import { outputFromObservable } from "@angular/core/rxjs-interop";
 import type { FormValueControl } from "@angular/forms/signals";
 import { ɵrequestSingleSelection } from "@loozo/origami-ui/collection";
 import { ɵOrigamiFieldMembership } from "@loozo/origami-ui/field";
-import { injectDeferred, ɵOrigamiDescribedBy } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵOrigamiDescribedBy, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { OrigamiTreeState, TreeContext, TreeRootOptions, ɵOrigamiTreeRoot } from "./tree";
 
 /** Effective Single configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiTreeSingleOptions {
+export abstract class OrigamiTreeSingleOptions extends ɵReplaceableOptions {
   /**
    * Writable selected value; the direct directive model defaults to null. Null or a value no item
    * has selects nothing and is never normalized or pruned. External writes remain authoritative.
@@ -36,18 +35,6 @@ export abstract class OrigamiTreeSingleOptions {
    * `focusableWhenDisabled` item, else there is none.
    */
   abstract readonly disabled: Signal<boolean>;
-
-  /**
-   * Replaces Single Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiTreeSingleOptions> | AbstractType<OrigamiTreeSingleOptions>,
-  ): Provider {
-    return { provide: OrigamiTreeSingleOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Single Options with a structurally compatible result.
