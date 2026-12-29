@@ -115,7 +115,7 @@ It skips every static and calibration step, so it is iteration feedback only.
 
 ## Case ids
 
-A test's title starts with its case ids, such as `N10`: the primitive's letters, then a number. Several tests can share an id, and a test can prove several. Select a primitive's cases across every spec with `-g`:
+A browser test's title starts with its case ids, such as `N10`: the primitive's letters, then a number. Several tests can share an id, and a test can prove several. Select a primitive's browser cases across every spec with `-g`:
 
 ```sh
 pnpm run test:focus -g '\bN\d+\b'
@@ -123,7 +123,9 @@ pnpm run test:focus -g '\bN\d+\b'
 
 The letters are the ones in [SPEC.md](../../SPEC.md)'s section headings, plus `SW`, `CM` and `SI`: `O` Options and `hostDirectives` composition, `I` Utilities and identity, `C` Collection, `R` Presence, `L` Collapsible, `A` Accordion, `V` Popover, `G` Toggle, `S` Tabs, `U` ToggleGroup, `K` Toolbar, `Q` RadioGroup, `SI` Selection indicator, `F` Button, `N` Tooltip, `M` Field, `J` Checkbox, `W` Switch, `Y` Dialog, `SW` Swipe handle, `Z` Select, `CA` Calendar, `DF` Date field, `MN` Menu, `CM` Context menu, `DP` Date picker, `TO` Toast, `SL` Slider, `NF` Number field, `CB` Combobox, `OT` OTP field, `FF` File field, `PR` Progress, `AV` Avatar, `SA` Scroll area, `ME` Meter, `QF` Query field, `PG` Pagination, `MB` Menubar, `SP` Stepper, `TC` Table of contents, `SH` Sort, `FS` Fieldset, `CG` Checkbox group, `PW` Password field, `RT` Rating, `HC` Hover card, `TR` Tree, `AC` Autocomplete, `NV` Navigation menu, `CP` Color, `SR` Splitter, `CR` Carousel, `DN` Reorder list, `H` SSR and hydration.
 
-The Node checks' `P1` is the package inventory, `P2` the public types and `D1` the TSDoc. `docs-checks.mjs` proves only that every public declaration and member has a comment and that packaging kept it. Before a release, a person also checks that each comment says more than the name does. A missing or stripped comment blocks the release.
+`-g` doesn't reach the Node checks (see [Layout](#layout)), which run whole and name their ids in comments and output: `P1` the package inventory, `P2` the public types, `D1` the TSDoc, and some primitives' own, such as `K9`.
+
+`docs-checks.mjs` rejects a public declaration or member whose comment is missing, only repeats its name, or was lost in packaging, and a compiler-required export without `@internal`. Before a release, a person also checks that each comment says what the name and type don't.
 
 ## Red controls: `pnpm run test:controls`
 
@@ -278,7 +280,7 @@ A run from an uncommitted tree needs a saved patch; a commit SHA does not identi
 
 Further rules:
 
-- **B1** (formal Baseline audit) is skipped by agreement. No Baseline claim is made.
+- Before a release, every required case's assertions have been independently reviewed. The gate proves that they ran, not that they prove enough.
 - **B2** runs real development and production servers, eager and incremental hydration, both motion preferences (reduced motion on the Presence specs only) and all three engines. WebKit automation is not Safari, iOS or physical-device certification.
 - Discovery (`--list`), readiness, calibration and focused or fast runs are not product qualification.
 
