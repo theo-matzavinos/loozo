@@ -35,7 +35,7 @@ function targetState({ active, focus, surface, viewport }) {
   if (
     !open ||
     !scroller.contains(target) ||
-    !target.checkVisibility({ visibilityProperty: true })
+    !target.checkVisibility({ opacityProperty: true, visibilityProperty: true })
   ) {
     return { reached: false, inside: false, past: null };
   }
@@ -92,6 +92,8 @@ async function reveals(page, { key, ...target }) {
   let shown = 0;
 
   while (shown < 2) {
+    await rendered(page);
+
     const state = await page.evaluate(targetState, target);
 
     shown = state.reached && state.inside ? shown + 1 : 0;
@@ -99,7 +101,6 @@ async function reveals(page, { key, ...target }) {
       Date.now() < deadline,
       `${key} to ${JSON.stringify(target)}: ${JSON.stringify(state)}`,
     );
-    await rendered(page);
   }
 
   return before;
