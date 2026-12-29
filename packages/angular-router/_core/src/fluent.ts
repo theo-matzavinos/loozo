@@ -889,7 +889,9 @@ export type AuthoredCopy<
  *
  * @internal
  */
-export function authoredRouteOf<Authored>(): <
+export function authoredRouteOf<Authored>(
+  own?: ContributionRecord,
+): <
   E extends ExtensionSpec,
   D extends Destination<AnyRoute>,
   Parent extends AnyRoute | undefined = undefined,
@@ -897,9 +899,8 @@ export function authoredRouteOf<Authored>(): <
   factory: RouteFactory<E>,
   destination: D,
   parent?: Parent,
-  own?: ContributionRecord,
 ) => AuthoredCopy<Authored, D, Parent, E> {
-  return (factory, destination, parent, own) => {
+  return (factory, destination, parent) => {
     // Only extension factories have a runtime: the router's own defineRoute has none.
     const runtime = factories.get(factory);
 

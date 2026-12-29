@@ -1212,8 +1212,8 @@ test("authoredRouteOf copies end their chain with their own data and offer no co
   const leaf = defineDestination("leaf", { parent: child }, "leaf");
   const parentData = { remote: { session: ["current"] } };
   const childData = { remote: { todos: ["list"] } };
-  const parentCopy = authoredRouteOf()(extended, parent, undefined, parentData);
-  const childCopy = authoredRouteOf()(extended, child, parentCopy, childData).title("t");
+  const parentCopy = authoredRouteOf(parentData)(extended, parent);
+  const childCopy = authoredRouteOf(childData)(extended, child, parentCopy).title("t");
   const parentChain = routeMetadata(parentCopy).extension.chain;
   const childSlot = routeMetadata(childCopy).extension;
 
@@ -1228,7 +1228,7 @@ test("authoredRouteOf copies end their chain with their own data and offer no co
   assert.equal(routeMetadata(childCopy).destination, child);
 
   // The own record closes the contributed steps; the router's stay.
-  const start = authoredRouteOf()(extended, leaf, childCopy, { remote: {} });
+  const start = authoredRouteOf({ remote: {} })(extended, leaf, childCopy);
 
   for (const name of ["context", "use", "remote"]) {
     assert.equal(name in start, false, name);
@@ -1244,7 +1244,7 @@ test("authoredRouteOf copies end their chain with their own data and offer no co
 
   for (const own of [null, [], "data", new Map(), Object.create({ inherited: true })]) {
     assert.throws(
-      () => authoredRouteOf()(extended, parent, undefined, own),
+      () => authoredRouteOf(own)(extended, parent),
       /^TypeError: Route copy own record must be a plain record$/,
     );
   }
@@ -2070,7 +2070,7 @@ test("extension record stamps carry the copy's runtime and chain, and handle mem
   const { defineRoute: extended } = await fixture();
   const parent = defineDestination("parent", {}, "parent");
   const child = defineDestination("child", { parent }, "child");
-  const parentCopy = authoredRouteOf()(extended, parent, undefined, { remote: { a: ["b"] } });
+  const parentCopy = authoredRouteOf({ remote: { a: ["b"] } })(extended, parent);
   const slot = routeMetadata(parentCopy).extension;
   // Angular's shallow record copies keep own enumerable symbols.
   const config = { path: "parent", ...extension(parentCopy) };

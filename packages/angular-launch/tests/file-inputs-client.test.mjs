@@ -37,9 +37,9 @@ function setup() {
     { provide: QueryClient, useValue: queryClient },
   ]);
   const destination = defineDestination("uploads", {}, "uploads");
-  const copy = authoredRouteOf()(clientRoute, destination, undefined, {
+  const copy = authoredRouteOf({
     remote: { uploads: { methods } },
-  });
+  })(clientRoute, destination);
   const { runtime, chain } = routeMetadata(copy).extension;
   const route = runtime.handle(chain, injector);
 

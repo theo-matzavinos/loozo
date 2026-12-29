@@ -7067,11 +7067,11 @@ test("extension copies: typed from their declaration, with Launch's data, type e
   // Seeded root on the declaration's own line, with its data.
   assert.match(
     read("src/routes/app/area/todos/route.generated.ts"),
-    /\n\/\*\* This route's browser copy[^\n]* const routegen\$route = routegen\$authoredRouteOf<typeof routegen\$Authored>\(\)\(defineRoute, routegen\$destination, parent, routegen\$own\(\)\)\n/,
+    /\n\/\*\* This route's browser copy[^\n]* const routegen\$route = routegen\$authoredRouteOf<typeof routegen\$Authored>\(routegen\$own\(\)\)\(defineRoute, routegen\$destination, parent\)\n/,
   );
   assert.match(
     read("src/routes/app/route.generated.ts"),
-    /const routegen\$route = routegen\$authoredRouteOf<typeof routegen\$Authored>\(\)\(defineRoute, routegen\$destination, undefined, routegen\$own\(\)\)\n/,
+    /const routegen\$route = routegen\$authoredRouteOf<typeof routegen\$Authored>\(routegen\$own\(\)\)\(defineRoute, routegen\$destination\)\n/,
   );
   // A `..` copy keeps its up import, type and argument, with the members as a third.
   assert.deepEqual(tail("src/routes/app/area/todos/route.generated.ts"), [
@@ -7224,8 +7224,10 @@ test("extension copies: without the authored type the kept callbacks lose the st
     copy,
     desired
       .get(copy)
-      .replace("routegen$authoredRouteOf<typeof routegen$Authored>()(", "routegen$routeOf(")
-      .replace(", routegen$own())", ")")
+      .replace(
+        "routegen$authoredRouteOf<typeof routegen$Authored>(routegen$own())(",
+        "routegen$routeOf(",
+      )
       .replace("authoredRouteOf as routegen$authoredRouteOf", "routeOf as routegen$routeOf"),
   );
 

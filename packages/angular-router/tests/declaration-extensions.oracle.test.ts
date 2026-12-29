@@ -1279,11 +1279,10 @@ function copyDriverBody(
   try {
     copy = (plan.api === "routeOf"
       ? routeOf(factories[plan.factory] as never, destination as never, parent as never)
-      : authoredRouteOf<unknown>()(
+      : authoredRouteOf<unknown>(ownValue as never)(
           factories[plan.factory] as never,
           destination as never,
           parent as never,
-          ownValue as never,
         )) as unknown as Callable;
   } catch (error) {
     observe("copy", error instanceof TypeError ? "TypeError" : "other");

@@ -718,19 +718,29 @@ export function copies(
 
   if (parentValue) {
     routeArguments.push(parentValue.getText(source));
-  } else if (data) {
-    routeArguments.push("undefined");
   }
 
-  if (data) {
-    routeArguments.push("routegen$own()");
-  }
-
-  let routeStart = `routegen$routeOf(${routeArguments.join(", ")})`;
+  const routeTail: string[] = [];
+  let startCopy = "routegen$routeOf";
+  let startImport = "routeOf as routegen$routeOf";
 
   if (seeded) {
-    routeStart = `routegen$authoredRouteOf<typeof routegen$Authored>()(${routeArguments.join(", ")})`;
+    let own = "";
+
+    if (data) {
+      own = "routegen$own()";
+    }
+
+    // Erased: the import rule admits exactly this form, from this copy to its own declaration.
+    routeTail.push(
+      `import type routegen$Authored from ${JSON.stringify(specifier(declaration.file, declaration.file))};`,
+    );
+
+    startImport = "authoredRouteOf as routegen$authoredRouteOf";
+    startCopy = `routegen$authoredRouteOf<typeof routegen$Authored>(${own})`;
   }
+
+  const routeStart = `${startCopy}(${routeArguments.join(", ")})`;
 
   const routeEdits: Edit[] = [
     { ...exportPrefix, text: `${routeDoc} const routegen$route = ` },
@@ -760,26 +770,16 @@ export function copies(
     'import { defineDestination as routegen$defineDestination } from "@loozo/angular-router/_generated";',
     "export { routegen$destination as destination };",
   ];
-  const routeTail: string[] = [];
   let parentType = "";
   let parentArgument = "";
   let upType = "never";
-  let start = "routeOf as routegen$routeOf";
-
-  if (seeded) {
-    // Erased: the import rule admits exactly this form, from this copy to its own declaration.
-    routeTail.push(
-      `import type routegen$Authored from ${JSON.stringify(specifier(declaration.file, declaration.file))};`,
-    );
-    start = "authoredRouteOf as routegen$authoredRouteOf";
-  }
 
   if (wiring.activates) {
     routeTail.push(
-      `import { ${start}, injectGeneratedRoute as routegen$injectGeneratedRoute, type Handle as routegen$Handle } from "@loozo/angular-router/_generated";`,
+      `import { ${startImport}, injectGeneratedRoute as routegen$injectGeneratedRoute, type Handle as routegen$Handle } from "@loozo/angular-router/_generated";`,
     );
   } else {
-    routeTail.push(`import { ${start} } from "@loozo/angular-router/_generated";`);
+    routeTail.push(`import { ${startImport} } from "@loozo/angular-router/_generated";`);
   }
 
   const launch = wiring.launch;

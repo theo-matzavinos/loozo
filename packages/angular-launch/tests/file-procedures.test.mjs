@@ -876,7 +876,7 @@ function client({ platform = "browser", interceptors = [] } = {}) {
     { provide: PendingTasks, useValue: { add: () => assert.fail("Unexpected stability task") } },
   ]);
   const destination = defineDestination("files", {}, "files");
-  const copy = authoredRouteOf()(clientRoute, destination, undefined, {
+  const copy = authoredRouteOf({
     remote: {
       files: {
         methods: [
@@ -891,7 +891,7 @@ function client({ platform = "browser", interceptors = [] } = {}) {
         ],
       },
     },
-  });
+  })(clientRoute, destination);
   const { runtime, chain } = routeMetadata(copy).extension;
   const route = runtime.handle(chain, injector);
 
