@@ -192,16 +192,11 @@ export function emit(
   // A copy is imported at runtime only where a record reads it at evaluation; RouteTypes
   // reads the other retained primary-outlet copies' types alone.
   function readsCopy(declaration: Declaration): boolean {
-    if (lazyRedirect(declaration)) {
-      return false;
+    if (declaration.target) {
+      return !lazyRedirect(declaration);
     }
 
-    return (
-      usesNative(declaration) ||
-      usesCallbacks(declaration) ||
-      !!declaration.target ||
-      stampsExtension(declaration)
-    );
+    return usesNative(declaration) || usesCallbacks(declaration) || stampsExtension(declaration);
   }
 
   // Every route with a retained child loads their records lazily from its colocated
