@@ -676,7 +676,7 @@ export function copies(
     end: exported.expression.getStart(source),
   };
   const lastArgument = root.arguments[root.arguments.length - 1];
-  let destinationArguments = `, ${JSON.stringify(declaration.id)}`;
+  let destinationArguments = `, ${pathLiteral(declaration.id)}`;
 
   // On the root's line, so copy diagnostics keep the declaration's lines.
   if (wiring.translate) {
@@ -748,11 +748,11 @@ export function copies(
 
     destinationEdits.push({
       ...span,
-      text: `import { destination as ${parentBinding} } from ${JSON.stringify(wiring.parent.destination)};`,
+      text: `import { destination as ${parentBinding} } from ${pathLiteral(wiring.parent.destination)};`,
     });
     routeEdits.push({
       ...span,
-      text: `import { route as ${parentBinding} } from ${JSON.stringify(wiring.parent.route)};`,
+      text: `import { route as ${parentBinding} } from ${pathLiteral(wiring.parent.route)};`,
     });
   }
 
@@ -996,6 +996,14 @@ function unboundDirectives(
   return removals;
 }
 
+// A generated path must fit on one source line, even when a directory name
+// contains a Unicode line separator that JSON.stringify leaves unescaped.
+function pathLiteral(path: string): string {
+  return JSON.stringify(path)
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
 // Applies span edits to the declaration's text, keeping every line break, so line k stays
 // line k; a touched line left with only whitespace becomes empty. Lines are written with LF.
 function render(source: ts.SourceFile, edits: Edit[], tail: readonly string[]): string {
@@ -1010,16 +1018,13 @@ function render(source: ts.SourceFile, edits: Edit[], tail: readonly string[]): 
       throw new Error(`Overlapping generated copy edits in ${source.fileName}`);
     }
 
-    output += text.slice(at, edit.start) + edit.text;
-
-    for (const character of text.slice(edit.start, edit.end)) {
-      if (character === "\n") {
-        output += "\n";
-      }
-    }
+    // Normalize before joining spans so a retained CR can't swallow an inserted LF.
+    output += text.slice(at, edit.start).replace(/\r\n?/g, "\n") + edit.text;
 
     const first = source.getLineAndCharacterOfPosition(edit.start).line;
     const last = source.getLineAndCharacterOfPosition(edit.end).line;
+
+    output += "\n".repeat(last - first);
 
     for (let line = first; line <= last; line += 1) {
       touched.add(line);
@@ -1028,21 +1033,21 @@ function render(source: ts.SourceFile, edits: Edit[], tail: readonly string[]): 
     at = edit.end;
   }
 
-  output += text.slice(at);
+  output += text.slice(at).replace(/\r\n?/g, "\n");
 
-  const lines = output.split(/\r?\n/);
-
-  // The tail starts after the last authored line; a final line break ends a line, it doesn't
-  // start one.
-  if (/\r?\n$/.test(text)) {
-    lines.pop();
+  // A removed final statement still occupies its line.
+  if (source.getLineStarts().at(-1) !== text.length) {
+    output += "\n";
   }
+
+  // Keep the delimiter with its line. Unicode separators can be literal string data.
+  const lines = output.split(/(?<=[\n\u2028\u2029])/);
 
   for (const line of touched) {
     if (line < lines.length && lines[line].trim() === "") {
-      lines[line] = "";
+      lines[line] = lines[line].slice(-1);
     }
   }
 
-  return `${[...lines, ...tail].join("\n")}\n`;
+  return `${lines.join("")}${tail.join("\n")}\n`;
 }
