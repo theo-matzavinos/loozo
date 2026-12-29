@@ -356,7 +356,7 @@ export function emit(
         );
       }
 
-      if (childTable(declaration).length > 0) {
+      if (declaration.children.some((child) => child.retained)) {
         parts.push(
           `loadChildren: (): ReturnType<NonNullable<Routes[number]["loadChildren"]>> => import(${JSON.stringify(tableSpecifier(file, childrenFile(declaration)))}).then((m) => m.routes)`,
         );
