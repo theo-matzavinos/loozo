@@ -171,11 +171,8 @@ export class TooltipIntent {
     // Any blur, stale or not, ends a press's focus: a later focus is a new one.
     this.#endPointerFocus();
 
-    // A stale or replayed blur of a Trigger that has focus again is ignored. The Trigger's own
-    // root reports its focus, also inside a shadow root, where the document reports the host.
-    const root = element.getRootNode() as Document | ShadowRoot;
-
-    if (root.activeElement === element) {
+    // A stale or replayed blur of a Trigger that has focus again is ignored.
+    if (element.ownerDocument.activeElement === element) {
       return;
     }
 

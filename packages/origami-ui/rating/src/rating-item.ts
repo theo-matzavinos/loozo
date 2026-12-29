@@ -22,11 +22,9 @@ function replayed(event: Event): boolean {
   return event.eventPhase === EventPhase.REPLAY || event.eventPhase === Event.NONE;
 }
 
-/** Whether `element` has focus now: its root node's active element. Browser only. */
+/** Whether `element` has focus now. Browser only. */
 function hasFocus(element: HTMLElement): boolean {
-  const root = element.getRootNode();
-
-  return "activeElement" in root && root.activeElement === element;
+  return element.ownerDocument.activeElement === element;
 }
 
 /**

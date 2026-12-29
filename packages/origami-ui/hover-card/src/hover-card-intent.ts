@@ -2,7 +2,6 @@ import { ErrorHandler, PLATFORM_ID, effect, inject, untracked } from "@angular/c
 import { isPlatformServer } from "@angular/common";
 import { ɵgraceArea, ɵinsideGraceArea } from "@loozo/origami-ui/popover";
 import type { ɵGracePoint } from "@loozo/origami-ui/popover";
-import { ɵdeepActiveElement, ɵflatTreeContains } from "@loozo/origami-ui/utils";
 import type { ɵOrigamiIntent } from "@loozo/origami-ui/utils";
 import type { HoverCardContext } from "./hover-card";
 
@@ -241,9 +240,7 @@ export class HoverCardIntent {
     this.#endPointerFocus();
 
     // A stale or replayed blur of a Trigger that has focus again is ignored.
-    const root = element.getRootNode() as Document | ShadowRoot;
-
-    if (root.activeElement === element) {
+    if (element.ownerDocument.activeElement === element) {
       return;
     }
 
@@ -264,7 +261,7 @@ export class HoverCardIntent {
   contentFocusOut(element: HTMLElement, event: FocusEvent): void {
     const next = event.relatedTarget;
 
-    if (next instanceof Node && ɵflatTreeContains(element, next)) {
+    if (next instanceof Node && element.contains(next)) {
       return;
     }
 
@@ -282,9 +279,9 @@ export class HoverCardIntent {
       return;
     }
 
-    const active = ɵdeepActiveElement(this.#context.layer().document);
+    const active = this.#context.layer().document.activeElement;
 
-    if (active === null || !ɵflatTreeContains(element, active)) {
+    if (active === null || !element.contains(active)) {
       this.#contentFocused = false;
       this.#guard(() => this.#release());
     }
@@ -682,7 +679,7 @@ export class HoverCardIntent {
     const element = part === "content" ? this.#context.content() : this.#context.trigger();
     const hit = this.#context.layer().document.elementFromPoint(x, y);
 
-    return hit !== null && element !== null && ɵflatTreeContains(element, hit);
+    return hit !== null && element !== null && element.contains(hit);
   }
 
   /**
@@ -746,7 +743,7 @@ export class HoverCardIntent {
 
     const hit = this.#context.layer().document.elementFromPoint(event.clientX, event.clientY);
 
-    return hit !== null && ɵflatTreeContains(element, hit);
+    return hit !== null && element.contains(hit);
   }
 
   /** A real boundary event of the part, for the reconciled pointer, ends its reconciliation. */
@@ -826,7 +823,7 @@ export class HoverCardIntent {
   }
 
   #movesInto(target: EventTarget | null, part: HTMLElement | null): boolean {
-    return part !== null && target instanceof Node && ɵflatTreeContains(part, target);
+    return part !== null && target instanceof Node && part.contains(target);
   }
 
   /** Timer callbacks and native listeners report their errors through `ErrorHandler`. */

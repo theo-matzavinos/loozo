@@ -16,14 +16,9 @@ import { moveFor, reachable, searchable, targetOf } from "./roving-targets";
 import type { Member } from "./roving-targets";
 import { ɵmatchTypeahead } from "./typeahead";
 
-/**
- * Whether `element` has focus, also in an open shadow root, where the document's `activeElement`
- * is the shadow host. Browser only.
- */
+/** Whether `element` has focus now. Browser only. */
 function hasFocus(element: HTMLElement): boolean {
-  const root = element.getRootNode();
-
-  return "activeElement" in root && root.activeElement === element;
+  return element.ownerDocument.activeElement === element;
 }
 
 /**

@@ -11,12 +11,7 @@ import {
   untracked,
 } from "@angular/core";
 import { OrigamiPresenceState, ɵOrigamiPresencePresentation } from "@loozo/origami-ui/presence";
-import {
-  injectDeferred,
-  ɵOrigamiLayer,
-  ɵdeepActiveElement,
-  ɵflatTreeContains,
-} from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵOrigamiLayer } from "@loozo/origami-ui/utils";
 import type {
   ɵOrigamiIntent,
   ɵOrigamiPresentation,
@@ -52,22 +47,18 @@ function focus(element: HTMLElement | SVGElement): boolean {
 /**
  * Whether `element` is focusable only because it's a scroll container that overflows, as Chromium
  * makes one. No `tabindex` attribute and the default `tabIndex` of -1 leave out controls, links,
- * `summary` and an author's own `tabindex`; `autofocus` makes it the consumer's choice. Reads go
- * through the prototypes: a form's controls shadow its members by name.
+ * `summary` and an author's own `tabindex`; `autofocus` makes it the consumer's choice.
  */
 function focusableOnlyAsScroller(element: Element): boolean {
   if (!(element instanceof HTMLElement)) {
     return false;
   }
 
-  const tabIndex: number = Reflect.get(HTMLElement.prototype, "tabIndex", element);
-  const editable: boolean = Reflect.get(HTMLElement.prototype, "isContentEditable", element);
-
   if (
-    Element.prototype.hasAttribute.call(element, "tabindex") ||
-    Element.prototype.hasAttribute.call(element, "autofocus") ||
-    tabIndex !== -1 ||
-    editable
+    element.hasAttribute("tabindex") ||
+    element.hasAttribute("autofocus") ||
+    element.tabIndex !== -1 ||
+    element.isContentEditable
   ) {
     return false;
   }
@@ -77,12 +68,8 @@ function focusableOnlyAsScroller(element: Element): boolean {
   const scrollsY = style.overflowY === "auto" || style.overflowY === "scroll";
 
   return (
-    (scrollsX &&
-      Reflect.get(Element.prototype, "scrollWidth", element) >
-        Reflect.get(Element.prototype, "clientWidth", element)) ||
-    (scrollsY &&
-      Reflect.get(Element.prototype, "scrollHeight", element) >
-        Reflect.get(Element.prototype, "clientHeight", element))
+    (scrollsX && element.scrollWidth > element.clientWidth) ||
+    (scrollsY && element.scrollHeight > element.clientHeight)
   );
 }
 
@@ -130,7 +117,7 @@ export class DialogSession implements ɵOrigamiPresentation, ModalDialog {
     joinsModalBranch: false,
     presentation: this,
     containsTarget: (target, event) => this.#contains(target, event),
-    containsFocus: (focus) => ɵflatTreeContains(this.#element, focus),
+    containsFocus: (focus) => this.#element.contains(focus),
     elements: () => [this.#element],
     closeFromInteraction: () => {
       this.#context.setOpen(false);
@@ -427,26 +414,18 @@ export class DialogSession implements ɵOrigamiPresentation, ModalDialog {
    */
   #focusPastScroller(): void {
     const document = this.#element.ownerDocument;
-    // The focused element itself, also in a shadow root or slotted inside. The predicate first, so
-    // an ordinary opening walks up nothing.
-    const scroller = ɵdeepActiveElement(document);
+    const scroller = document.activeElement;
 
     if (
       scroller === null ||
       scroller === this.#element ||
-      !focusableOnlyAsScroller(scroller) ||
-      !ɵflatTreeContains(this.#element, scroller)
+      !this.#element.contains(scroller) ||
+      !focusableOnlyAsScroller(scroller)
     ) {
       return;
     }
 
-    // Light DOM only: a shadow host is focused only through `delegatesFocus`, which keeps focus
-    // already inside it, so the walk goes on past a host whose scroller has it.
-    const walker = Document.prototype.createTreeWalker.call(
-      document,
-      this.#element,
-      NodeFilter.SHOW_ELEMENT,
-    );
+    const walker = document.createTreeWalker(this.#element, NodeFilter.SHOW_ELEMENT);
 
     for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
       if (
@@ -456,14 +435,14 @@ export class DialogSession implements ɵOrigamiPresentation, ModalDialog {
         continue;
       }
 
-      // Through the prototype: a form's control named `focus` shadows the method.
+      // The native method, also on an element whose own `focus` was replaced.
       if (node instanceof HTMLElement) {
         HTMLElement.prototype.focus.call(node);
       } else {
         SVGElement.prototype.focus.call(node);
       }
 
-      if (ɵdeepActiveElement(document) !== scroller) {
+      if (document.activeElement !== scroller) {
         return;
       }
     }
@@ -583,8 +562,7 @@ export class DialogSession implements ɵOrigamiPresentation, ModalDialog {
    * After the native close of the session `ended` is the record of. While a newer session still
    * blocks the page nothing moves, and the chain keeps `returnFocus`. Otherwise `returnFocus` if it
    * takes focus; else the browser's restore stands unless focus was lost: on the body, or still
-   * inside the closed dialog. Inside it in the flat tree, so also in a shadow root inside it, or
-   * slotted into it when it is in one. Then the first of the chain's targets that takes focus
+   * inside the closed dialog. Then the first of the chain's targets that takes focus
    * (`ModalSessions.returnTargets`); last the Trigger.
    */
   #returnFocus(ended: ModalReturn, returnFocus: HTMLElement | null): void {
@@ -599,9 +577,9 @@ export class DialogSession implements ɵOrigamiPresentation, ModalDialog {
     }
 
     const document = this.#element.ownerDocument;
-    const active = ɵdeepActiveElement(document);
+    const active = document.activeElement;
 
-    if (active !== null && active !== document.body && !ɵflatTreeContains(this.#element, active)) {
+    if (active !== null && active !== document.body && !this.#element.contains(active)) {
       return;
     }
 

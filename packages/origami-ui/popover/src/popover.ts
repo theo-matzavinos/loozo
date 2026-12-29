@@ -23,8 +23,6 @@ import {
   injectDeferred,
   ɵOrigamiLayer,
   ɵOrigamiPresentationScope,
-  ɵdeepActiveElement,
-  ɵflatTreeContains,
   ɵReplaceableOptions,
 } from "@loozo/origami-ui/utils";
 import type { ɵOrigamiIntent } from "@loozo/origami-ui/utils";
@@ -105,9 +103,9 @@ export abstract class ɵOrigamiPopoverInputOwner {
   /**
    * Optional: performs a focus restore Popover has decided on and found eligible, instead of
    * `input.focus()`, as `/hover-card` does to restore without reopening. `inside` is whether the
-   * element focused before the close is, when the restore runs, inside this Popover's branch in
-   * the flat tree; for a deferred script-close restore, which Popover schedules only when focus
-   * was inside, it is true. Without it Popover focuses `input`.
+   * element focused before the close is, when the restore runs, inside this Popover's branch; for
+   * a deferred script-close restore, which Popover schedules only when focus was inside, it is
+   * true. Without it Popover focuses `input`.
    */
   readonly restore?: (input: HTMLElement, inside: boolean) => void;
 }
@@ -192,7 +190,7 @@ export class PopoverContext {
     parent: () => this.#parent?.floating ?? this.layer.scope()?.presentation ?? null,
     nextOrder: () => this.layer.nextOrder(),
     closed: (previous, interaction) => {
-      const focus = ɵdeepActiveElement(this.layer.document);
+      const focus = this.layer.document.activeElement;
       const restore = previous?.open === true && !interaction && this.layer.containsFocus(focus);
 
       // Restore only the owning closing trigger, never each suppressed descendant. After this
@@ -235,7 +233,7 @@ export class PopoverContext {
     containsFocus: (focus) => {
       const content = this.#content();
 
-      return content !== null && ɵflatTreeContains(content.element, focus);
+      return content !== null && content.element.contains(focus);
     },
     elements: () => {
       const elements: HTMLElement[] = [];
@@ -413,7 +411,7 @@ export class PopoverContext {
       return;
     }
 
-    const focus = ɵdeepActiveElement(this.layer.document);
+    const focus = this.layer.document.activeElement;
 
     // Scheduled only when focus was inside the closing branch.
     if (focus === null || focus === this.layer.document.body) {
@@ -442,7 +440,7 @@ export class PopoverContext {
       !target.isConnected ||
       target.matches(":disabled") ||
       target.closest("[inert]") !== null ||
-      ɵdeepActiveElement(this.layer.document) !== expectedFocus
+      this.layer.document.activeElement !== expectedFocus
     ) {
       return;
     }

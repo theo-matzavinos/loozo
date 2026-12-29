@@ -169,8 +169,7 @@ export class RatingContext {
    */
   #focusedStep(navigated: string): number | null {
     for (const [element, value] of this.#steps) {
-      const root = element.getRootNode();
-      const focused = "activeElement" in root && root.activeElement === element;
+      const focused = element.ownerDocument.activeElement === element;
 
       if (focused && String(value()) === navigated) {
         return value();

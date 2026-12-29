@@ -13,7 +13,7 @@ import {
 } from "@angular/core";
 import type { Provider, Signal, WritableSignal } from "@angular/core";
 import { ɵdocumentOrder } from "@loozo/origami-ui/collection";
-import { injectDeferred, ɵOrigamiLayer, ɵflatTreeContains } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵOrigamiLayer } from "@loozo/origami-ui/utils";
 import type { ɵOrigamiMenuBarLink, ɵOrigamiMenuRoot } from "./menu-root";
 
 /** Where opening puts focus: the first or the last item. */
@@ -109,14 +109,9 @@ export class MenuContext {
   #bar: MenuBarLink | null = null;
   /** Whether the keyboard was used since the pointer last moved; hover then doesn't move focus. */
   #keyboard = false;
-  /** A `focusin`, read at the focused element itself, not the shadow host the document sees. */
   readonly #focusMoved = (event: Event): void => {
-    const [target = null] = event.composedPath();
-
-    this.#moved(target);
+    this.#moved(event.target);
   };
-  /** The shadow roots `#focusMoved` listens on besides the document. */
-  readonly #roots = new Set<ShadowRoot>();
   /**
    * A Sub's open decision once it's bound to its parent's: by a user's opening, to the one in force
    * then, else by the Sub's effect, to the one in force when the effect first sees it.
@@ -194,10 +189,6 @@ export class MenuContext {
     this.#document.addEventListener("focusin", this.#focusMoved, true);
     this.#destroyRef.onDestroy(() => {
       this.#document.removeEventListener("focusin", this.#focusMoved, true);
-
-      for (const root of this.#roots) {
-        root.removeEventListener("focusin", this.#focusMoved, true);
-      }
     });
 
     const parent = this.parent;
@@ -328,10 +319,6 @@ export class MenuContext {
 
     const opener = this.#openerElement();
 
-    if (opener !== null) {
-      this.#hold(opener);
-    }
-
     this.#requested.set({ edge, intent });
 
     // A clicked Trigger the engine didn't focus (macOS Safari) leaves focus on the body. An area's
@@ -341,24 +328,6 @@ export class MenuContext {
 
     if (focused === null || focused === this.#document.body) {
       opener?.focus({ preventScroll: untracked(this.areaOpener) !== null });
-    }
-  }
-
-  /**
-   * Watches focus moves away from the Trigger `element` and the Content in its tree, where a
-   * pending entry's focus is, also within the shadow roots they're in: a `focusin` between two
-   * elements of one shadow root doesn't reach the document.
-   */
-  #hold(element: HTMLElement): void {
-    for (
-      let root = element.getRootNode();
-      root instanceof ShadowRoot;
-      root = root.host.getRootNode()
-    ) {
-      if (!this.#roots.has(root)) {
-        this.#roots.add(root);
-        root.addEventListener("focusin", this.#focusMoved, true);
-      }
     }
   }
 
@@ -549,7 +518,7 @@ export class MenuContext {
     return false;
   }
 
-  /** Whether `target` is inside this menu's Content or a branch descendant's, in the flat tree. */
+  /** Whether `target` is inside this menu's Content or a branch descendant's. */
   containsContent(target: Element): boolean {
     return this.#layer.containsFocus(target);
   }
@@ -595,8 +564,8 @@ export class MenuContext {
   }
 
   /**
-   * Focus moved to `target`: anywhere but the opener, Content or inside it in the flat tree cancels
-   * the pending entry for good, even if focus comes back before it would be fulfilled.
+   * Focus moved to `target`: anywhere but the opener, Content or inside it cancels the
+   * pending entry for good, even if focus comes back before it would be fulfilled.
    */
   #moved(target: EventTarget | null): void {
     if (untracked(this.entry) === null) {
@@ -607,7 +576,7 @@ export class MenuContext {
     const content = untracked(this.#content);
     const isHeld =
       target instanceof Node &&
-      (target === opener || (content !== null && ɵflatTreeContains(content.element, target)));
+      (target === opener || (content !== null && content.element.contains(target)));
 
     if (!isHeld) {
       this.#requested.set(null);
