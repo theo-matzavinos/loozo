@@ -1,5 +1,6 @@
 import { dirname, extname, relative, resolve, sep } from "node:path";
 import ts from "typescript";
+import { angularPath, type Segment } from "../../_core/src/path.js";
 import { markers, specifier, tableSpecifier } from "./files.js";
 import { groupClaims, resolveModule, type Declaration, type Sources } from "./sources.js";
 import { segmentMessage } from "./localization.js";
@@ -210,25 +211,12 @@ export function emit(
     return resolve(dirname(declaration.file), "children.generated.ts");
   }
 
-  function nativePath(declaration: Declaration, effective: boolean): string {
-    const parts: string[] = [];
-    let segments = declaration.segments;
-
-    if (effective) {
-      segments = declaration.effective;
+  function recordSegments(declaration: Declaration): readonly Segment[] {
+    if (declaration.target) {
+      return declaration.effective;
     }
 
-    for (const segment of segments) {
-      if (segment.kind === "static") {
-        parts.push(segment.text);
-      } else if (segment.kind === "catchall") {
-        parts.push("**");
-      } else {
-        parts.push(`:${segment.name}`);
-      }
-    }
-
-    return parts.join("/");
+    return declaration.segments;
   }
 
   // With translated segments, a record whose Angular path holds static text reads that text from
@@ -239,11 +227,7 @@ export function emit(
       return undefined;
     }
 
-    let segments = declaration.segments;
-
-    if (declaration.target) {
-      segments = declaration.effective;
-    }
+    const segments = recordSegments(declaration);
 
     if (!segments.some((segment) => segment.kind === "static")) {
       return undefined;
@@ -306,7 +290,7 @@ export function emit(
     if (helper) {
       parts.push(`path: ${helper}(destination_${names.get(declaration)!})`);
     } else {
-      parts.push(`path: ${JSON.stringify(nativePath(declaration, !!declaration.target))}`);
+      parts.push(`path: ${JSON.stringify(angularPath(recordSegments(declaration)))}`);
     }
 
     // A branch root names its outlet; its descendants are primary children in its own table.
