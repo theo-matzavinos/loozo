@@ -276,6 +276,12 @@ export function copies(
     if (named && ts.isNamespaceImport(named)) {
       add(named);
     } else if (named) {
+      // An authored import {} has no binding to track. Keep its spelling so
+      // TypeScript can decide whether the route loads the module.
+      if (!clause.name && !clause.isTypeOnly && named.elements.length === 0) {
+        add(statement);
+      }
+
       for (const element of named.elements) {
         add(element);
       }
@@ -561,7 +567,7 @@ export function copies(
 
       const clause = ts.isImportDeclaration(statement) && statement.importClause;
 
-      if (!clause) {
+      if (!clause || byNode.has(statement)) {
         if (!live.has(byNode.get(statement)!)) {
           edits.push({ start: statement.getStart(source), end: statement.end, text: "" });
         }

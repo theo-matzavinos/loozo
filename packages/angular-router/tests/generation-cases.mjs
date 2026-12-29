@@ -4510,6 +4510,84 @@ test("route copies: a stripped default import keeps its untouched sibling bindin
   assert.deepEqual(effects, { named: ["helpers"], namespace: ["more"] });
 });
 
+test("route copies: an authored empty import leaves setup to TypeScript", async () => {
+  const project = await extensionProject();
+  const header = 'import { defineRoute } from "@fixture/route-extension";\n';
+  const empty = 'import {} from "../../setup.js"';
+  const bare = 'import "../../setup.js";';
+  const withDefault = 'import setup, {} from "../../setup.js";';
+  const cases = [
+    ["empty", empty, '.title("ok")', true],
+    ["bare", bare, '.title("ok")', true],
+    ["typed", 'import type {} from "../../setup.js";', '.title("ok")', false],
+    ["live", withDefault, ".title(() => setup.name)", true],
+    ["stripped", withDefault, ".context(setup)", false],
+    ["named", 'import { setup } from "../../setup.js";', ".context(setup)", false],
+  ];
+  const routes = Object.fromEntries(
+    cases.map(([name, line, step]) => [
+      name,
+      `${header}${line}\nexport default defineRoute("${name}", {})${step};\n`,
+    ]),
+  );
+  const setup =
+    "globalThis.loaded = true;\nexport default function setup() { return {}; }\nexport { setup };\n";
+  await project.write("src/setup.ts", "declare global { var loaded: boolean; }\n" + setup);
+  await project.write("src/setup.js", setup);
+  await project.write("src/setup.server.ts", "export {};\n");
+
+  for (const verbatimModuleSyntax of [true, false]) {
+    const options = { verbatimModuleSyntax };
+    const { desired } = await project.analyze(routes, undefined, options);
+
+    for (const [name, line, , kept] of cases) {
+      for (const kind of ["destination", "route"]) {
+        const path = `src/routes/${name}/${kind}.generated`;
+        const source = desired.get(resolve(project.root, path + ".ts"));
+        const imports = source.split("\n").filter((text) => text.includes("../../setup.js"));
+        assert.deepEqual(imports, kind === "route" && kept ? [line] : [], path);
+
+        const { outputText } = ts.transpileModule(source, {
+          compilerOptions: {
+            ...options,
+            target: ts.ScriptTarget.ES2022,
+            module: ts.ModuleKind.ESNext,
+          },
+          fileName: path + ".ts",
+        });
+        await project.write(path + ".js", outputText);
+        if (kind === "destination" && name !== "empty") {
+          continue;
+        }
+
+        // A fresh module cache makes each setup effect independently observable.
+        const url = pathToFileURL(resolve(project.root, path + ".js")).href;
+        const { stdout } = await run(
+          process.execPath,
+          [
+            "--input-type=module",
+            "--eval",
+            `await import("@angular/compiler"); await import(${JSON.stringify(url)}); console.log(globalThis.loaded === true);`,
+          ],
+          { cwd: project.root },
+        );
+        const runs = kind === "route" && kept && (name !== "empty" || verbatimModuleSyntax);
+        assert.equal(stdout.trim(), String(runs), path);
+      }
+    }
+
+    // Browser checks run before TypeScript can elide the import.
+    await assert.rejects(
+      project.analyze(
+        { empty: routes.empty.replace("setup.js", "setup.server.js") },
+        undefined,
+        options,
+      ),
+      /route\.ts:2:16: Browser route copy imports a server module: \.\.\/\.\.\/setup\.server\.js\./,
+    );
+  }
+});
+
 test("route copies: destination ids type as literals in generated consumers", async () => {
   const project = await copyProject();
   const header = 'import { defineRoute, numberParam, stringParam } from "@loozo/angular-router";\n';
