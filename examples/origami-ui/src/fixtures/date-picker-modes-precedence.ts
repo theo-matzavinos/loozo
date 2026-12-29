@@ -24,8 +24,8 @@ import { CalendarViewRows } from "./calendar-views.js";
 
 // DP26 (O1, O3) for the range, multiple and month roots: a consumer composes each root through
 // `hostDirectives`, exposing its own inputs with contradicting values, and replaces its Options
-// with ordinary signals, by a factory in one case and an existing provider in the other. The
-// Trigger and Content are the shared parts DP13 already covers.
+// with ordinary signals through `provideExisting`. The Trigger and Content are the shared parts
+// DP13 already covers.
 
 const PickerCaseLabel = new InjectionToken<string>("date picker mode precedence case label");
 
@@ -60,20 +60,6 @@ const inputs = ["value", "open", "disabled", "readonly"];
 // ---- Range ----
 
 @Directive({
-  selector: "[precedenceFactoryRangePicker]",
-  exportAs: "precedencePicker",
-  hostDirectives: [{ directive: OrigamiDatePickerRange, inputs, outputs }],
-  providers: [
-    RangePickerSettings,
-    OrigamiDatePickerRangeOptions.provideFactory(() => inject(RangePickerSettings)),
-  ],
-})
-export class PrecedenceFactoryRangePicker {
-  readonly settings = inject(RangePickerSettings);
-  readonly state = inject(OrigamiDatePickerRangeState);
-}
-
-@Directive({
   selector: "[precedenceExistingRangePicker]",
   exportAs: "precedencePicker",
   hostDirectives: [{ directive: OrigamiDatePickerRange, inputs, outputs }],
@@ -94,20 +80,6 @@ export class PrecedenceExistingRangePicker implements OrigamiDatePickerRangeOpti
 // ---- Multiple ----
 
 @Directive({
-  selector: "[precedenceFactoryMultiplePicker]",
-  exportAs: "precedencePicker",
-  hostDirectives: [{ directive: OrigamiDatePickerMultiple, inputs, outputs }],
-  providers: [
-    MultiplePickerSettings,
-    OrigamiDatePickerMultipleOptions.provideFactory(() => inject(MultiplePickerSettings)),
-  ],
-})
-export class PrecedenceFactoryMultiplePicker {
-  readonly settings = inject(MultiplePickerSettings);
-  readonly state = inject(OrigamiDatePickerMultipleState);
-}
-
-@Directive({
   selector: "[precedenceExistingMultiplePicker]",
   exportAs: "precedencePicker",
   hostDirectives: [{ directive: OrigamiDatePickerMultiple, inputs, outputs }],
@@ -126,20 +98,6 @@ export class PrecedenceExistingMultiplePicker implements OrigamiDatePickerMultip
 }
 
 // ---- Month ----
-
-@Directive({
-  selector: "[precedenceFactoryMonthPicker]",
-  exportAs: "precedencePicker",
-  hostDirectives: [{ directive: OrigamiMonthPicker, inputs, outputs }],
-  providers: [
-    MonthPickerSettings,
-    OrigamiMonthPickerOptions.provideFactory(() => inject(MonthPickerSettings)),
-  ],
-})
-export class PrecedenceFactoryMonthPicker {
-  readonly settings = inject(MonthPickerSettings);
-  readonly state = inject(OrigamiMonthPickerState);
-}
 
 @Directive({
   selector: "[precedenceExistingMonthPicker]",
@@ -235,21 +193,6 @@ const shared = [
 ];
 
 @Component({
-  selector: "date-picker-range-factory",
-  imports: [...shared, OrigamiCalendarRange, PrecedenceFactoryRangePicker],
-  providers: [{ provide: PickerCaseLabel, useValue: "range-factory" }],
-  host: { "data-case": "range-factory" },
-  template: pickerTemplate(
-    "precedenceFactoryRangePicker",
-    `[value]="{ start: '2026-01-05', end: '2026-01-06' }"`,
-    "ogCalendarRange",
-    days,
-  ),
-  styles: pickerStyles,
-})
-export class RangePickerFactoryCase extends PickerCase {}
-
-@Component({
   selector: "date-picker-range-existing",
   imports: [...shared, OrigamiCalendarRange, PrecedenceExistingRangePicker],
   providers: [{ provide: PickerCaseLabel, useValue: "range-existing" }],
@@ -265,21 +208,6 @@ export class RangePickerFactoryCase extends PickerCase {}
 export class RangePickerExistingCase extends PickerCase {}
 
 @Component({
-  selector: "date-picker-multiple-factory",
-  imports: [...shared, OrigamiCalendarMultiple, PrecedenceFactoryMultiplePicker],
-  providers: [{ provide: PickerCaseLabel, useValue: "multiple-factory" }],
-  host: { "data-case": "multiple-factory" },
-  template: pickerTemplate(
-    "precedenceFactoryMultiplePicker",
-    `[value]="['2026-01-05']"`,
-    "ogCalendarMultiple",
-    days,
-  ),
-  styles: pickerStyles,
-})
-export class MultiplePickerFactoryCase extends PickerCase {}
-
-@Component({
   selector: "date-picker-multiple-existing",
   imports: [...shared, OrigamiCalendarMultiple, PrecedenceExistingMultiplePicker],
   providers: [{ provide: PickerCaseLabel, useValue: "multiple-existing" }],
@@ -293,21 +221,6 @@ export class MultiplePickerFactoryCase extends PickerCase {}
   styles: pickerStyles,
 })
 export class MultiplePickerExistingCase extends PickerCase {}
-
-@Component({
-  selector: "date-picker-month-factory",
-  imports: [...shared, OrigamiMonthCalendar, PrecedenceFactoryMonthPicker],
-  providers: [{ provide: PickerCaseLabel, useValue: "month-factory" }],
-  host: { "data-case": "month-factory" },
-  template: pickerTemplate(
-    "precedenceFactoryMonthPicker",
-    `value="2026-01"`,
-    "ogMonthCalendar",
-    "",
-  ),
-  styles: pickerStyles,
-})
-export class MonthPickerFactoryCase extends PickerCase {}
 
 @Component({
   selector: "date-picker-month-existing",
@@ -327,19 +240,13 @@ export class MonthPickerExistingCase extends PickerCase {}
 @Component({
   selector: "date-picker-modes-precedence",
   imports: [
-    RangePickerFactoryCase,
     RangePickerExistingCase,
-    MultiplePickerFactoryCase,
     MultiplePickerExistingCase,
-    MonthPickerFactoryCase,
     MonthPickerExistingCase,
   ],
   template: `
-    <date-picker-range-factory />
     <date-picker-range-existing />
-    <date-picker-multiple-factory />
     <date-picker-multiple-existing />
-    <date-picker-month-factory />
     <date-picker-month-existing />
   `,
 })

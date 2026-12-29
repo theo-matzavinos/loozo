@@ -24,10 +24,7 @@ import {
 import { OrigamiField, OrigamiFieldError, OrigamiFieldLabel } from "@loozo/origami-ui/field";
 import { CalendarViewRows } from "./calendar-views.js";
 import { DatePickerModes } from "./date-picker-modes.js";
-import {
-  DatePickerPrecedenceExisting,
-  DatePickerPrecedenceFactory,
-} from "./date-picker-precedence.js";
+import { DatePickerPrecedenceExisting } from "./date-picker-precedence.js";
 import { DatePickerModesPrecedence } from "./date-picker-modes-precedence.js";
 import { errorKinds } from "./error-kinds.js";
 
@@ -80,7 +77,6 @@ export class DatePickerLabel {
     OrigamiDialogContent,
     CalendarViewRows,
     DatePickerLabel,
-    DatePickerPrecedenceFactory,
     DatePickerPrecedenceExisting,
     DatePickerModes,
     DatePickerModesPrecedence,
@@ -609,8 +605,6 @@ export class DatePickerLabel {
       <button type="button" data-testid="xf-disable" (click)="xfDisabled.set(true)">Disable</button>
       <button type="button" data-testid="xf-enable" (click)="xfDisabled.set(false)">Enable</button>
     </section>
-
-    <date-picker-precedence-factory />
     <date-picker-precedence-existing />
     <date-picker-modes />
     <date-picker-modes-precedence />

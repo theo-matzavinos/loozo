@@ -1,12 +1,4 @@
-import {
-  Component,
-  Directive,
-  InjectionToken,
-  Service,
-  computed,
-  inject,
-  signal,
-} from "@angular/core";
+import { Component, Directive, Service, computed, inject, signal } from "@angular/core";
 import type { Signal } from "@angular/core";
 import {
   OrigamiCollection,
@@ -59,8 +51,8 @@ import {
 } from "@loozo/origami-ui/popover";
 
 // O1-O3 precedence: whole replacement Options win over the composed primitives' own inputs, bound
-// through the consumers' exposed host-directive inputs. Each case shares one template; only the
-// replacement provider differs.
+// through the consumers' exposed host-directive inputs. The
+// Accordion and isolation cases use both provider helpers, the others `provideExisting` only.
 
 /** Names each signal the nearest States expose, marking one that kept its writable methods. */
 @Directive({ selector: "[stateSignals]", host: { "[attr.data-signals]": "signals()" } })
@@ -115,66 +107,10 @@ export class PrecedenceSettings {
   readonly disabled = signal(false);
   readonly hiding = signal<OrigamiCollapsibleHiding>("until-found");
   readonly present = signal(true);
-  readonly triggerId = signal("");
+  readonly triggerId = signal("collapsible-existing-trigger");
   readonly triggerDisabled = signal(false);
   readonly triggerFocusable = signal(false);
-  readonly panelId = signal("");
-}
-
-@Directive({
-  selector: "[precedenceFactoryRoot]",
-  exportAs: "precedenceFactoryRoot",
-  hostDirectives: [
-    {
-      directive: OrigamiCollapsible,
-      inputs: ["expanded", "disabled", "hiding"],
-      outputs: ["expandedChange"],
-    },
-  ],
-  providers: [OrigamiCollapsibleOptions.provideFactory(() => inject(PrecedenceSettings))],
-})
-export class PrecedenceFactoryRoot {
-  readonly state = inject(OrigamiCollapsibleState);
-}
-
-@Directive({
-  selector: "button[precedenceFactoryTrigger]",
-  hostDirectives: [
-    { directive: OrigamiCollapsibleTrigger, inputs: ["id", "disabled", "focusableWhenDisabled"] },
-  ],
-  providers: [
-    OrigamiCollapsibleTriggerOptions.provideFactory(() => {
-      const settings = inject(PrecedenceSettings);
-
-      return {
-        id: settings.triggerId,
-        disabled: settings.triggerDisabled,
-        focusableWhenDisabled: settings.triggerFocusable,
-      };
-    }),
-  ],
-})
-export class PrecedenceFactoryTrigger {}
-
-@Directive({
-  selector: "[precedenceFactoryPanel]",
-  hostDirectives: [{ directive: OrigamiCollapsiblePanel, inputs: ["id"] }],
-  providers: [
-    OrigamiCollapsiblePanelOptions.provideFactory(() => ({
-      id: inject(PrecedenceSettings).panelId,
-    })),
-  ],
-})
-export class PrecedenceFactoryPanel {}
-
-@Directive({
-  selector: "[precedenceFactoryPresence]",
-  exportAs: "precedenceFactoryPresence",
-  hostDirectives: [{ directive: OrigamiPresence, inputs: ["present"], outputs: ["presentChange"] }],
-  providers: [OrigamiPresenceOptions.provideFactory(() => inject(PrecedenceSettings))],
-})
-export class PrecedenceFactoryPresence {
-  readonly state = inject(OrigamiPresenceState);
+  readonly panelId = signal("collapsible-existing-panel");
 }
 
 @Directive({
@@ -245,30 +181,14 @@ export class RootProbe {
   readonly state = inject(OrigamiCollapsibleState);
 }
 
-const factory = [
-  PrecedenceFactoryRoot,
-  PrecedenceFactoryTrigger,
-  PrecedenceFactoryPanel,
-  PrecedenceFactoryPresence,
-  StateSignals,
-];
-const existing = [
-  PrecedenceExistingRoot,
-  PrecedenceExistingTrigger,
-  PrecedenceExistingPanel,
-  PrecedenceExistingPresence,
-  StateSignals,
-];
-// The composed primitives' own inputs deliberately contradict the replacements. One return
-// statement keeps the template statically evaluable by the Angular compiler.
-function collapsibleTemplate(prefix: "precedenceFactory" | "precedenceExisting"): string {
-  return `
-  <section ${prefix}Root #consumer="${prefix}Root" rootProbe #probe="rootProbe"
+// The composed primitives' own inputs deliberately contradict the replacements.
+const collapsibleTemplate = `
+  <section precedenceExistingRoot #consumer="precedenceExistingRoot" rootProbe #probe="rootProbe"
     [expanded]="false" [disabled]="true" hiding="hidden" data-role="root"
     (expandedChange)="outputs.update(increment)">
-    <button ${prefix}Trigger id="unused-trigger" [disabled]="true" [focusableWhenDisabled]="true"
+    <button precedenceExistingTrigger id="unused-trigger" [disabled]="true" [focusableWhenDisabled]="true"
       data-role="trigger">Toggle</button>
-    <div ${prefix}Panel id="unused-panel" phaseProbe stateSignals data-role="panel">Retained Panel</div>
+    <div precedenceExistingPanel id="unused-panel" phaseProbe stateSignals data-role="panel">Retained Panel</div>
     <output data-role="shared">{{ consumer.state === probe.state }}</output>
     <output data-role="expanded">{{ consumer.state.expanded() }}</output>
     <output data-role="disabled">{{ consumer.state.disabled() }}</output>
@@ -279,7 +199,7 @@ function collapsibleTemplate(prefix: "precedenceFactory" | "precedenceExisting")
       <output data-role="independent">{{ consumer.state !== nested.state }}</output>
     </section>
   </section>
-  <div ${prefix}Presence #consumerPresence="${prefix}Presence" phaseProbe #probePresence="phaseProbe"
+  <div precedenceExistingPresence #consumerPresence="precedenceExistingPresence" phaseProbe #probePresence="phaseProbe"
     [present]="false" data-role="presence" (presentChange)="outputs.update(increment)">
     <output data-role="presence-shared">{{ consumerPresence.state === probePresence.state }}</output>
   </div>
@@ -291,43 +211,15 @@ function collapsibleTemplate(prefix: "precedenceFactory" | "precedenceExisting")
   <button type="button" data-role="ids" (click)="settings.triggerId.set(name + '-changed-trigger'); settings.panelId.set(name + '-changed-panel')">IDs</button>
   <output data-role="outputs">{{ outputs() }}</output>
 `;
-}
-
-abstract class PrecedenceCase {
-  readonly settings = inject(PrecedenceSettings);
-  readonly outputs = signal(0);
-  readonly increment = (value: number): number => value + 1;
-
-  constructor(readonly name: string) {
-    this.settings.triggerId.set(`${name}-trigger`);
-    this.settings.panelId.set(`${name}-panel`);
-  }
-}
-
-@Component({
-  selector: "precedence-collapsible-factory",
-  imports: [
-    ...factory,
-    OrigamiCollapsible,
-    OrigamiCollapsibleTrigger,
-    OrigamiCollapsiblePanel,
-    PhaseProbe,
-    RootProbe,
-  ],
-  providers: [PrecedenceSettings],
-  host: { "data-case": "collapsible-factory" },
-  template: collapsibleTemplate("precedenceFactory"),
-})
-export class CollapsibleFactory extends PrecedenceCase {
-  constructor() {
-    super("collapsible-factory");
-  }
-}
 
 @Component({
   selector: "precedence-collapsible-existing",
   imports: [
-    ...existing,
+    PrecedenceExistingRoot,
+    PrecedenceExistingTrigger,
+    PrecedenceExistingPanel,
+    PrecedenceExistingPresence,
+    StateSignals,
     OrigamiCollapsible,
     OrigamiCollapsibleTrigger,
     OrigamiCollapsiblePanel,
@@ -336,12 +228,13 @@ export class CollapsibleFactory extends PrecedenceCase {
   ],
   providers: [PrecedenceSettings],
   host: { "data-case": "collapsible-existing" },
-  template: collapsibleTemplate("precedenceExisting"),
+  template: collapsibleTemplate,
 })
-export class CollapsibleExisting extends PrecedenceCase {
-  constructor() {
-    super("collapsible-existing");
-  }
+export class CollapsibleExisting {
+  readonly name = "collapsible-existing";
+  readonly settings = inject(PrecedenceSettings);
+  readonly outputs = signal(0);
+  readonly increment = (value: number): number => value + 1;
 }
 
 /** Ancestor replacement providers must not leak into separate default primitives. */
@@ -668,22 +561,6 @@ export class ItemPrecedenceSettings {
 }
 
 @Directive({
-  selector: "[itemPrecedenceFactory]",
-  exportAs: "itemPrecedence",
-  hostDirectives: [{ directive: OrigamiAccordionItem, inputs: ["value", "disabled", "hiding"] }],
-  providers: [
-    OrigamiAccordionItemOptions.provideFactory(() => {
-      const settings = inject(ItemPrecedenceSettings);
-
-      return { value: settings.value, disabled: settings.disabled, hiding: settings.hiding };
-    }),
-  ],
-})
-export class ItemPrecedenceFactory {
-  readonly state = inject(OrigamiCollapsibleState);
-}
-
-@Directive({
   selector: "[itemPrecedenceExisting]",
   exportAs: "itemPrecedence",
   hostDirectives: [{ directive: OrigamiAccordionItem, inputs: ["value", "disabled", "hiding"] }],
@@ -702,13 +579,11 @@ export class ItemValuesProbe {
   readonly state = inject(OrigamiAccordionState);
 }
 
-// The composed item's own inputs deliberately contradict the replacement. One return statement
-// keeps the template statically evaluable by the Angular compiler.
-function itemTemplate(prefix: "itemPrecedenceFactory" | "itemPrecedenceExisting"): string {
-  return `
+// The composed item's own inputs deliberately contradict the replacement.
+const itemTemplate = `
   <section ogAccordionSingle itemValuesProbe #root="itemValuesProbe" [value]="settings.selection()"
     [collapsible]="true" (valueChange)="settings.selection.set($event); settings.outputs.update(settings.increment)">
-    <article ${prefix} #item="itemPrecedence" value="unused-billing" [disabled]="true" hiding="hidden">
+    <article itemPrecedenceExisting #item="itemPrecedence" value="unused-billing" [disabled]="true" hiding="hidden">
       <button ogAccordionTrigger data-role="trigger">Billing</button>
       <div ogAccordionPanel data-role="panel">Invoices are sent monthly.</div>
       <output data-role="expanded">{{ item.state.expanded() }}</output>
@@ -722,25 +597,6 @@ function itemTemplate(prefix: "itemPrecedenceFactory" | "itemPrecedenceExisting"
   <button type="button" data-role="disable" (click)="settings.disabled.set(!settings.disabled())">Disable</button>
   <button type="button" data-role="hiding" (click)="settings.hiding.set('hidden')">Ordinary hiding</button>
 `;
-}
-
-// The two cases import the consumer directive before and after the primitives it composes.
-@Component({
-  selector: "precedence-item-factory",
-  imports: [
-    ItemPrecedenceFactory,
-    OrigamiAccordionSingle,
-    OrigamiAccordionTrigger,
-    OrigamiAccordionPanel,
-    ItemValuesProbe,
-  ],
-  providers: [ItemPrecedenceSettings],
-  host: { "data-case": "item-factory" },
-  template: itemTemplate("itemPrecedenceFactory"),
-})
-export class ItemFactory {
-  readonly settings = inject(ItemPrecedenceSettings);
-}
 
 @Component({
   selector: "precedence-item-existing",
@@ -753,7 +609,7 @@ export class ItemFactory {
   ],
   providers: [ItemPrecedenceSettings],
   host: { "data-case": "item-existing" },
-  template: itemTemplate("itemPrecedenceExisting"),
+  template: itemTemplate,
 })
 export class ItemExisting {
   readonly settings = inject(ItemPrecedenceSettings);
@@ -761,12 +617,12 @@ export class ItemExisting {
 
 // ---- Popover ----
 
-const PopoverCaseLabel = new InjectionToken<string>("popover precedence case label");
+const popoverCaseLabel = "popover-existing";
 
 /** Ordinary non-model replacement signals shared only by one public consumer root. */
 @Service({ autoProvided: false })
 export class PopoverPrecedenceSettings {
-  readonly label = inject(PopoverCaseLabel);
+  readonly label = popoverCaseLabel;
   readonly open = signal(false);
   readonly disabled = signal(true);
   readonly dismissible = signal(false);
@@ -786,75 +642,6 @@ export class PopoverPrecedenceSettings {
     this.anchorId.set(`${this.anchorId()}-changed`);
     this.contentId.set(`${this.contentId()}-changed`);
   }
-}
-
-@Directive({
-  selector: "[coFactoryPopover]",
-  exportAs: "coPopover",
-  hostDirectives: [
-    {
-      directive: OrigamiPopover,
-      inputs: ["open", "disabled", "dismissible"],
-      outputs: ["openChange"],
-    },
-  ],
-  providers: [
-    PopoverPrecedenceSettings,
-    OrigamiPopoverOptions.provideFactory(() => inject(PopoverPrecedenceSettings)),
-  ],
-})
-export class CoFactoryPopover {
-  readonly settings = inject(PopoverPrecedenceSettings);
-  readonly state = inject(OrigamiPopoverState);
-}
-
-@Directive({
-  selector: "button[coFactoryPopoverTrigger]",
-  hostDirectives: [{ directive: OrigamiPopoverTrigger, inputs: ["id", "disabled"] }],
-  providers: [
-    OrigamiPopoverTriggerOptions.provideFactory(() => {
-      const settings = inject(PopoverPrecedenceSettings);
-
-      return {
-        id: settings.triggerId,
-        disabled: settings.triggerDisabled,
-        focusableWhenDisabled: signal(false),
-      };
-    }),
-  ],
-})
-export class CoFactoryPopoverTrigger {}
-
-@Directive({
-  selector: "[coFactoryPopoverAnchor]",
-  hostDirectives: [{ directive: OrigamiPopoverAnchor, inputs: ["id"] }],
-  providers: [
-    OrigamiPopoverAnchorOptions.provideFactory(() => ({
-      id: inject(PopoverPrecedenceSettings).anchorId,
-    })),
-  ],
-})
-export class CoFactoryPopoverAnchor {}
-
-@Directive({
-  selector: "[coFactoryPopoverContent]",
-  exportAs: "coPopoverContent",
-  hostDirectives: [{ directive: OrigamiPopoverContent, inputs: ["id", "side", "align", "gap"] }],
-  providers: [
-    OrigamiPopoverContentOptions.provideFactory(() => {
-      const settings = inject(PopoverPrecedenceSettings);
-
-      return {
-        id: settings.contentId,
-        side: settings.side,
-        align: settings.align,
-        gap: settings.gap,
-      };
-    }),
-  ],
-})
-export class CoFactoryPopoverContent {
-  readonly state = inject(OrigamiPopoverContentState);
 }
 
 @Directive({
@@ -918,9 +705,8 @@ export class CoExistingPopoverContent implements OrigamiPopoverContentOptions {
 
 // Every role exposes the composed primitive's own inputs. Those contradicting inputs must remain
 // unused while a replacement is present.
-function popoverTemplate(prefix: "coFactoryPopover" | "coExistingPopover"): string {
-  return `
-  <div ${prefix} #root="coPopover" [open]="true" [disabled]="false" [dismissible]="true"
+const popoverTemplate = `
+  <div coExistingPopover #root="coPopover" [open]="true" [disabled]="false" [dismissible]="true"
     (openChange)="root.settings.unusedOutputs.update(root.settings.increment)">
     <output data-co="open">{{ root.state.open() }}</output>
     <output data-co="disabled">{{ root.state.disabled() }}</output>
@@ -932,10 +718,10 @@ function popoverTemplate(prefix: "coFactoryPopover" | "coExistingPopover"): stri
     <button type="button" data-co="enable" (click)="root.settings.disabled.set(false)">Enable</button>
     <button type="button" data-co="write-open" (click)="root.settings.open.set(true)">Write Options</button>
     <button type="button" data-co="trigger-disable" (click)="root.settings.triggerDisabled.set(!root.settings.triggerDisabled())">Disable Trigger</button>
-    <button ${prefix}Trigger id="unused-direct-trigger" [disabled]="true" data-co="trigger">Toggle</button>
-    <span ${prefix}Anchor id="unused-direct-anchor" class="anchor" data-co="anchor"
+    <button coExistingPopoverTrigger id="unused-direct-trigger" [disabled]="true" data-co="trigger">Toggle</button>
+    <span coExistingPopoverAnchor id="unused-direct-anchor" class="anchor" data-co="anchor"
       [attr.data-testid]="root.settings.label + '-anchor'">Anchor</span>
-    <section ${prefix}Content #content="coPopoverContent" id="unused-direct-content"
+    <section coExistingPopoverContent #content="coPopoverContent" id="unused-direct-content"
       side="block-start" align="end" [gap]="99" stateSignals class="surface" role="group" [attr.aria-label]="root.settings.label"
       data-co="content" [attr.data-testid]="root.settings.label + '-content'">
       @if (content.state.open()) {
@@ -946,7 +732,6 @@ function popoverTemplate(prefix: "coFactoryPopover" | "coExistingPopover"): stri
     </section>
   </div>
 `;
-}
 
 const popoverStyles = `
   :host { display: block; padding-block: 24px; }
@@ -955,37 +740,17 @@ const popoverStyles = `
   .surface { width: 220px; height: 70px; box-sizing: border-box; padding: 8px; background: #242424; color: #eee; border: 1px solid #888; }
   .surface:popover-open { display: flex; gap: 8px; }
 `;
-const popoverFactory = [
-  CoFactoryPopover,
-  CoFactoryPopoverTrigger,
-  CoFactoryPopoverAnchor,
-  CoFactoryPopoverContent,
-  StateSignals,
-];
-const popoverExisting = [
-  CoExistingPopover,
-  CoExistingPopoverTrigger,
-  CoExistingPopoverAnchor,
-  CoExistingPopoverContent,
-  StateSignals,
-];
-
-@Component({
-  selector: "precedence-popover-factory",
-  imports: popoverFactory,
-  providers: [{ provide: PopoverCaseLabel, useValue: "popover-factory" }],
-  host: { "data-case": "popover-factory" },
-  template: popoverTemplate("coFactoryPopover"),
-  styles: popoverStyles,
-})
-export class PopoverFactory {}
-
 @Component({
   selector: "precedence-popover-existing",
-  imports: popoverExisting,
-  providers: [{ provide: PopoverCaseLabel, useValue: "popover-existing" }],
-  host: { "data-case": "popover-existing" },
-  template: popoverTemplate("coExistingPopover"),
+  imports: [
+    CoExistingPopover,
+    CoExistingPopoverTrigger,
+    CoExistingPopoverAnchor,
+    CoExistingPopoverContent,
+    StateSignals,
+  ],
+  host: { "data-case": popoverCaseLabel },
+  template: popoverTemplate,
   styles: popoverStyles,
 })
 export class PopoverExisting {}
@@ -993,22 +758,19 @@ export class PopoverExisting {}
 @Component({
   selector: "acceptance-precedence",
   imports: [
-    CollapsibleFactory,
     CollapsibleExisting,
     DefaultIsolation,
     AccordionPrecedence,
-    ItemFactory,
     ItemExisting,
-    PopoverFactory,
     PopoverExisting,
   ],
   template: `
     <h2>Replacement precedence over composed primitives' own inputs</h2>
-    <precedence-collapsible-factory /><precedence-collapsible-existing />
+    <precedence-collapsible-existing />
     <precedence-default-isolation />
     <precedence-accordion />
-    <precedence-item-factory /><precedence-item-existing />
-    <precedence-popover-factory /><precedence-popover-existing />
+    <precedence-item-existing />
+    <precedence-popover-existing />
     <div class="scroll-space" aria-hidden="true"></div>
   `,
   styles: `

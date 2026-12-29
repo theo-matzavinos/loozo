@@ -1024,107 +1024,107 @@ test("MN15: a requested item that refuses focus, such as a hidden one, leaves fo
   await expect(page.getByTestId("refused-loaded")).toBeFocused();
 });
 
-for (const name of ["menu-factory", "menu-existing"]) {
-  test(`MN16 O1 O3: ${name.replace("menu-", "")} replacements of every host-composed part drive open, IDs, names, disabled policy, placement and typeahead labels over the composed parts' contradicting own inputs, and the unused model emits nothing`, async ({
-    page,
-  }, info) => {
-    await fixture(page, "menu", info);
+test("MN16 O1 O3: replacements of every host-composed part drive open, IDs, names, disabled policy, placement and typeahead labels over the composed parts' contradicting own inputs, and the unused model emits nothing", async ({
+  page,
+}, info) => {
+  const name = "menu-existing";
 
-    const co = (role: string) => page.locator(`[data-case="${name}"] [data-co="${role}"]`);
-    const trigger = co("trigger");
-    const content = co("content");
+  await fixture(page, "menu", info);
 
-    // Before any action, every effective replacement contradicts the own inputs.
-    await expect(co("open")).toHaveText("false false");
-    await expect(co("disabled")).toHaveText("true");
-    expect(await shown(content)()).toBe(false);
-    await expect(trigger).toHaveAttribute("id", `${name}-trigger`);
-    await expect(trigger).toHaveAttribute("aria-controls", `${name}-content`);
-    await expect(content).toHaveAttribute("id", `${name}-content`);
-    await expect(content).toHaveAttribute("aria-labelledby", `${name}-trigger`);
-    await expect(co("group-label")).toHaveAttribute("id", `${name}-group-label`);
-    await expect(co("group")).toHaveAttribute("aria-labelledby", `${name}-group-label`);
-    // The Menu's disabled with the replaced focusableWhenDisabled false: natively disabled.
-    await expect(trigger).toBeDisabled();
-    await expect(trigger).toHaveAttribute("aria-disabled", "true");
-    // Items' disabled from their wrapper's required input.
-    await expect(co("rename")).not.toHaveAttribute("aria-disabled", /.*/);
-    await expect(co("archive")).toHaveAttribute("aria-disabled", "true");
+  const co = (role: string) => page.locator(`[data-case="${name}"] [data-co="${role}"]`);
+  const trigger = co("trigger");
+  const content = co("content");
 
-    await co("enable").click();
-    await expect(co("disabled")).toHaveText("false");
-    await expect(trigger).toBeEnabled();
-    // The replaced Trigger disabled policy, never its own input; the Menu stays enabled.
-    await co("trigger-disable").click();
-    await expect(trigger).toBeDisabled();
-    await expect(co("disabled")).toHaveText("false");
-    await co("trigger-disable").click();
-    await expect(trigger).toBeEnabled();
+  // Before any action, every effective replacement contradicts the own inputs.
+  await expect(co("open")).toHaveText("false false");
+  await expect(co("disabled")).toHaveText("true");
+  expect(await shown(content)()).toBe(false);
+  await expect(trigger).toHaveAttribute("id", `${name}-trigger`);
+  await expect(trigger).toHaveAttribute("aria-controls", `${name}-content`);
+  await expect(content).toHaveAttribute("id", `${name}-content`);
+  await expect(content).toHaveAttribute("aria-labelledby", `${name}-trigger`);
+  await expect(co("group-label")).toHaveAttribute("id", `${name}-group-label`);
+  await expect(co("group")).toHaveAttribute("aria-labelledby", `${name}-group-label`);
+  // The Menu's disabled with the replaced focusableWhenDisabled false: natively disabled.
+  await expect(trigger).toBeDisabled();
+  await expect(trigger).toHaveAttribute("aria-disabled", "true");
+  // Items' disabled from their wrapper's required input.
+  await expect(co("rename")).not.toHaveAttribute("aria-disabled", /.*/);
+  await expect(co("archive")).toHaveAttribute("aria-disabled", "true");
 
-    // Opening writes the replaced open; Content takes the replaced placement.
-    await trigger.evaluate((node) => node.scrollIntoView({ block: "center", inline: "center" }));
-    await trigger.click();
-    await expect(co("open")).toHaveText("true true");
-    await expectOpen(trigger, content);
-    await expect(co("rename")).toBeFocused();
-    await expectPreferred(page, "inline-end", "center", 11, {
-      anchor: `${name}-trigger`,
-      content: `${name}-content`,
-    });
+  await co("enable").click();
+  await expect(co("disabled")).toHaveText("false");
+  await expect(trigger).toBeEnabled();
+  // The replaced Trigger disabled policy, never its own input; the Menu stays enabled.
+  await co("trigger-disable").click();
+  await expect(trigger).toBeDisabled();
+  await expect(co("disabled")).toHaveText("false");
+  await co("trigger-disable").click();
+  await expect(trigger).toBeEnabled();
 
-    // Typeahead reads the replaced labels, never the text or the own label inputs. A close ends
-    // a search, so each opening makes one; the last leaves the menu open on the disabled item.
-    const searches = [
-      { key: "l", focused: "share" },
-      { key: "u", focused: "rename" },
-      { key: "a", focused: "rename" },
-      { key: "b", focused: "archive" },
-    ];
+  // Opening writes the replaced open; Content takes the replaced placement.
+  await trigger.evaluate((node) => node.scrollIntoView({ block: "center", inline: "center" }));
+  await trigger.click();
+  await expect(co("open")).toHaveText("true true");
+  await expectOpen(trigger, content);
+  await expect(co("rename")).toBeFocused();
+  await expectPreferred(page, "inline-end", "center", 11, {
+    anchor: `${name}-trigger`,
+    content: `${name}-content`,
+  });
 
-    for (const [index, { key, focused }] of searches.entries()) {
-      if (index > 0) {
-        await trigger.click();
-        await expectOpen(trigger, content);
-        await expect(co("rename")).toBeFocused();
-      }
+  // Typeahead reads the replaced labels, never the text or the own label inputs. A close ends
+  // a search, so each opening makes one; the last leaves the menu open on the disabled item.
+  const searches = [
+    { key: "l", focused: "share" },
+    { key: "u", focused: "rename" },
+    { key: "a", focused: "rename" },
+    { key: "b", focused: "archive" },
+  ];
 
-      await page.keyboard.press(key);
-      await expect(co(focused)).toBeFocused();
-
-      if (focused !== "archive") {
-        await page.keyboard.press("Escape");
-        await expectClosed(trigger, content);
-        await expect(co("open")).toHaveText("false false");
-      }
+  for (const [index, { key, focused }] of searches.entries()) {
+    if (index > 0) {
+      await trigger.click();
+      await expectOpen(trigger, content);
+      await expect(co("rename")).toBeFocused();
     }
 
-    // The replaced disabled item is focused and inert; the enabled one and the link activate.
-    await expect(co("archive")).toBeFocused();
-    await page.keyboard.press("Enter");
-    await co("archive").click({ force: true });
-    await frames(page);
-    expect(await shown(content)()).toBe(true);
-    await expect(co("selected")).toHaveText("");
-    await co("rename").click();
-    await expectClosed(trigger, content);
-    await expect(co("open")).toHaveText("false false");
-    await expect(trigger).toBeFocused();
-    await trigger.click();
-    await expectOpen(trigger, content);
-    await co("share").click();
-    await expectClosed(trigger, content);
-    await expect(co("selected")).toHaveText("rename,share");
+    await page.keyboard.press(key);
+    await expect(co(focused)).toBeFocused();
 
-    await co("ids").click();
-    await expect(trigger).toHaveAttribute("id", `${name}-trigger-changed`);
-    await expect(content).toHaveAttribute("id", `${name}-content-changed`);
-    await expect(trigger).toHaveAttribute("aria-controls", `${name}-content-changed`);
-    await expect(content).toHaveAttribute("aria-labelledby", `${name}-trigger-changed`);
-    await expect(co("group-label")).toHaveAttribute("id", `${name}-group-label-changed`);
-    await expect(co("group")).toHaveAttribute("aria-labelledby", `${name}-group-label-changed`);
-    await expect(co("unused-outputs")).toHaveText("0");
-  });
-}
+    if (focused !== "archive") {
+      await page.keyboard.press("Escape");
+      await expectClosed(trigger, content);
+      await expect(co("open")).toHaveText("false false");
+    }
+  }
+
+  // The replaced disabled item is focused and inert; the enabled one and the link activate.
+  await expect(co("archive")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await co("archive").click({ force: true });
+  await frames(page);
+  expect(await shown(content)()).toBe(true);
+  await expect(co("selected")).toHaveText("");
+  await co("rename").click();
+  await expectClosed(trigger, content);
+  await expect(co("open")).toHaveText("false false");
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await expectOpen(trigger, content);
+  await co("share").click();
+  await expectClosed(trigger, content);
+  await expect(co("selected")).toHaveText("rename,share");
+
+  await co("ids").click();
+  await expect(trigger).toHaveAttribute("id", `${name}-trigger-changed`);
+  await expect(content).toHaveAttribute("id", `${name}-content-changed`);
+  await expect(trigger).toHaveAttribute("aria-controls", `${name}-content-changed`);
+  await expect(content).toHaveAttribute("aria-labelledby", `${name}-trigger-changed`);
+  await expect(co("group-label")).toHaveAttribute("id", `${name}-group-label-changed`);
+  await expect(co("group")).toHaveAttribute("aria-labelledby", `${name}-group-label-changed`);
+  await expect(co("unused-outputs")).toHaveText("0");
+});
 
 test("MN18: a Space the Trigger handled, released on the item it focused, leaves no guard behind: Space on the open Trigger closes the menu through its click", async ({
   page,

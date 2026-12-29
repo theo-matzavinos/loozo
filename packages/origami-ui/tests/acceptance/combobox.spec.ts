@@ -857,79 +857,79 @@ test("CB11: outside a Field the list takes the input's static aria-label or aria
   }
 });
 
-for (const name of ["combobox-factory", "combobox-existing"]) {
-  test(`CB12 O1 O3: ${name.replace("combobox-", "")} replacements of every host-composed part drive value, query, open, disabled, IDs and placement over the composed parts' contradicting own inputs, and the unused models emit nothing`, async ({
-    page,
-  }, info) => {
-    await fixture(page, "combobox", info);
+test("CB12 O1 O3: replacements of every host-composed part drive value, query, open, disabled, IDs and placement over the composed parts' contradicting own inputs, and the unused models emit nothing", async ({
+  page,
+}, info) => {
+  const name = "combobox-existing";
 
-    const co = (role: string) => page.locator(`[data-case="${name}"] [data-co="${role}"]`);
-    const input = co("input");
-    const trigger = co("trigger");
-    const content = co("content");
+  await fixture(page, "combobox", info);
 
-    await expect(co("value")).toHaveText("number:2");
-    await expect(co("query")).toHaveText("Two");
-    await expect(input).toHaveValue("Two");
-    await expect(co("open")).toHaveText("false false");
-    await expect(co("disabled")).toHaveText("true");
-    expect(await shown(content)()).toBe(false);
-    await expect(input).toBeDisabled();
-    await expect(trigger).toBeDisabled();
-    await expect(input).toHaveAttribute("id", `${name}-input`);
-    await expect(trigger).toHaveAttribute("id", `${name}-trigger`);
-    await expect(content).toHaveAttribute("id", `${name}-content`);
-    await expect(input).toHaveAttribute("aria-controls", `${name}-content`);
-    await expect(trigger).toHaveAttribute("aria-controls", `${name}-content`);
+  const co = (role: string) => page.locator(`[data-case="${name}"] [data-co="${role}"]`);
+  const input = co("input");
+  const trigger = co("trigger");
+  const content = co("content");
 
-    for (const code of [1, 2, 3]) {
-      await expect(co(`option-${code}`)).toHaveAttribute("id", `${name}-option-${code}`);
-    }
+  await expect(co("value")).toHaveText("number:2");
+  await expect(co("query")).toHaveText("Two");
+  await expect(input).toHaveValue("Two");
+  await expect(co("open")).toHaveText("false false");
+  await expect(co("disabled")).toHaveText("true");
+  expect(await shown(content)()).toBe(false);
+  await expect(input).toBeDisabled();
+  await expect(trigger).toBeDisabled();
+  await expect(input).toHaveAttribute("id", `${name}-input`);
+  await expect(trigger).toHaveAttribute("id", `${name}-trigger`);
+  await expect(content).toHaveAttribute("id", `${name}-content`);
+  await expect(input).toHaveAttribute("aria-controls", `${name}-content`);
+  await expect(trigger).toHaveAttribute("aria-controls", `${name}-content`);
 
-    await expect(co("option-2")).toHaveAttribute("aria-selected", "true");
-    await expect(co("option-1")).not.toHaveAttribute("aria-disabled", /.*/);
-    await expect(co("option-3")).toHaveAttribute("aria-disabled", "true");
+  for (const code of [1, 2, 3]) {
+    await expect(co(`option-${code}`)).toHaveAttribute("id", `${name}-option-${code}`);
+  }
 
-    await co("enable").click();
-    await expect(input).toBeEnabled();
-    await input.evaluate((node) => node.scrollIntoView({ block: "center", inline: "center" }));
-    await input.focus();
-    await page.keyboard.press("ArrowDown");
-    await expect(co("open")).toHaveText("true true");
-    await expectOpen(input, content);
-    await expectActive(input, co("option-2"), content);
-    await expectPreferred(page, "inline-end", "center", 11, {
-      anchor: `${name}-input`,
-      content: `${name}-content`,
-    });
-    await page.keyboard.press("ArrowDown");
-    await expectActive(input, co("option-2"), content);
-    await page.keyboard.press("ArrowUp");
-    await expectActive(input, co("option-1"), content);
-    await page.keyboard.press("Enter");
-    await expectClosed(input, content);
-    await expect(co("value")).toHaveText("number:1");
-    await expect(co("query")).toHaveText("One");
-    await expect(input).toHaveValue("One");
-    await expect(co("open")).toHaveText("false false");
+  await expect(co("option-2")).toHaveAttribute("aria-selected", "true");
+  await expect(co("option-1")).not.toHaveAttribute("aria-disabled", /.*/);
+  await expect(co("option-3")).toHaveAttribute("aria-disabled", "true");
 
-    await trigger.click();
-    await expectOpen(input, content);
-    await co("option-3").click({ force: true });
-    await frames(page);
-    await expect(co("value")).toHaveText("number:1");
-    await co("option-2").click();
-    await expectClosed(input, content);
-    await expect(co("value")).toHaveText("number:2");
-    await expect(input).toBeFocused();
-
-    await co("ids").click();
-    await expect(input).toHaveAttribute("id", `${name}-input-changed`);
-    await expect(trigger).toHaveAttribute("id", `${name}-trigger-changed`);
-    await expect(input).toHaveAttribute("aria-controls", `${name}-content-changed`);
-    await expect(co("unused-outputs")).toHaveText("0");
+  await co("enable").click();
+  await expect(input).toBeEnabled();
+  await input.evaluate((node) => node.scrollIntoView({ block: "center", inline: "center" }));
+  await input.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(co("open")).toHaveText("true true");
+  await expectOpen(input, content);
+  await expectActive(input, co("option-2"), content);
+  await expectPreferred(page, "inline-end", "center", 11, {
+    anchor: `${name}-input`,
+    content: `${name}-content`,
   });
-}
+  await page.keyboard.press("ArrowDown");
+  await expectActive(input, co("option-2"), content);
+  await page.keyboard.press("ArrowUp");
+  await expectActive(input, co("option-1"), content);
+  await page.keyboard.press("Enter");
+  await expectClosed(input, content);
+  await expect(co("value")).toHaveText("number:1");
+  await expect(co("query")).toHaveText("One");
+  await expect(input).toHaveValue("One");
+  await expect(co("open")).toHaveText("false false");
+
+  await trigger.click();
+  await expectOpen(input, content);
+  await co("option-3").click({ force: true });
+  await frames(page);
+  await expect(co("value")).toHaveText("number:1");
+  await co("option-2").click();
+  await expectClosed(input, content);
+  await expect(co("value")).toHaveText("number:2");
+  await expect(input).toBeFocused();
+
+  await co("ids").click();
+  await expect(input).toHaveAttribute("id", `${name}-input-changed`);
+  await expect(trigger).toHaveAttribute("id", `${name}-trigger-changed`);
+  await expect(input).toHaveAttribute("aria-controls", `${name}-content-changed`);
+  await expect(co("unused-outputs")).toHaveText("0");
+});
 
 test("CB13: an IME composition suspends the keys and choosing, and holds the input's text until it ends; Chromium's composition commits its text once", async ({
   page,

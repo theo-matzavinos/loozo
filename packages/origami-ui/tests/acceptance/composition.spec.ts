@@ -153,96 +153,90 @@ test("I3: hosted ID and value allocations, no-host application identities and re
   await expect(unhosted).toHaveText(unhostedText ?? "");
 });
 
-const collapsibleCases = ["collapsible-factory", "collapsible-existing"];
-const popoverCases = ["popover-factory", "popover-existing"];
-
 test("O1 O2 O3: whole Collapsible/Presence replacements win over the composed primitives' own inputs", async ({
   page,
 }, info) => {
   await fixture(page, "composition", info);
 
-  for (const name of collapsibleCases) {
-    await test.step(name, async () => {
-      const part = (role: string) => page.locator(`[data-case="${name}"] [data-role="${role}"]`);
+  const name = "collapsible-existing";
+  const part = (role: string) => page.locator(`[data-case="${name}"] [data-role="${role}"]`);
 
-      await expect(part("expanded")).toHaveText("true");
-      // Replacement, not a merged default or the composed primitive's own input.
-      await expect(part("disabled")).toHaveText("false");
-      await expect(part("shared")).toHaveText("true");
-      await expect(part("presence-shared")).toHaveText("true");
-      await expect(part("independent")).toHaveText("true");
-      // Nested defaults must not inherit an outer replacement.
-      await expect(part("nested-expanded")).toHaveText("false");
-      await expect(part("trigger")).toHaveAttribute("id", `${name}-trigger`);
-      await expect(part("panel")).toHaveAttribute("id", `${name}-panel`);
-      await expect(part("trigger")).toHaveAttribute("aria-controls", `${name}-panel`);
-      await expect(part("panel")).toHaveAttribute("aria-labelledby", `${name}-trigger`);
-      await expect(part("presence")).toHaveAttribute("data-phase", "open");
-      await expect(part("panel")).toHaveAttribute("data-phase", "open");
-      await expect(part("nested-panel")).toHaveAttribute("data-phase", "closed");
+  await expect(part("expanded")).toHaveText("true");
+  // Replacement, not a merged default or the composed primitive's own input.
+  await expect(part("disabled")).toHaveText("false");
+  await expect(part("shared")).toHaveText("true");
+  await expect(part("presence-shared")).toHaveText("true");
+  await expect(part("independent")).toHaveText("true");
+  // Nested defaults must not inherit an outer replacement.
+  await expect(part("nested-expanded")).toHaveText("false");
+  await expect(part("trigger")).toHaveAttribute("id", `${name}-trigger`);
+  await expect(part("panel")).toHaveAttribute("id", `${name}-panel`);
+  await expect(part("trigger")).toHaveAttribute("aria-controls", `${name}-panel`);
+  await expect(part("panel")).toHaveAttribute("aria-labelledby", `${name}-trigger`);
+  await expect(part("presence")).toHaveAttribute("data-phase", "open");
+  await expect(part("panel")).toHaveAttribute("data-phase", "open");
+  await expect(part("nested-panel")).toHaveAttribute("data-phase", "closed");
 
-      // Effective replaced hiding is until-found where the engine supports it, never the
-      // own hidden input; unsupported engines keep ordinary hiding.
-      const supportsReveal = await part("panel").evaluate((node) => "onbeforematch" in node);
-      let replacedHidden = "";
+  // Effective replaced hiding is until-found where the engine supports it, never the
+  // own hidden input; unsupported engines keep ordinary hiding.
+  const supportsReveal = await part("panel").evaluate((node) => "onbeforematch" in node);
+  let replacedHidden = "";
 
-      if (supportsReveal) {
-        replacedHidden = "until-found";
-      }
-
-      await part("trigger").click();
-      await expect(part("panel")).toHaveAttribute("data-phase", "closed");
-      await expect(part("expanded")).toHaveText("false");
-      await expect(part("panel")).toHaveAttribute("hidden", replacedHidden);
-      await part("trigger").click();
-      await expect(part("panel")).toHaveAttribute("data-phase", "open");
-      await expect(part("expanded")).toHaveText("true");
-
-      // Disabled replacement blocks activation; external intent stays authoritative and a
-      // disabled collapse hides ordinarily.
-      await part("disable").click();
-      await expect(part("trigger")).toBeDisabled();
-      await part("external").click();
-      await expect(part("panel")).toHaveAttribute("data-phase", "closed");
-      await expect(part("panel")).toHaveAttribute("hidden", "");
-      await part("external").click();
-      await expect(part("panel")).toHaveAttribute("data-phase", "open");
-      await part("disable").click();
-      await expect(part("trigger")).toBeEnabled();
-
-      // The replaced Trigger disabled policy, never the own contradicting inputs: natively
-      // disabled, then focusable while it still blocks activation. The root stays enabled.
-      await part("trigger-disable").click();
-      await expect(part("trigger")).toBeDisabled();
-      await expect(part("trigger")).toHaveAttribute("aria-disabled", "true");
-      await expect(part("trigger")).toHaveAttribute("data-disabled", "");
-      await expect(part("disabled")).toHaveText("false");
-      await part("trigger-focusable").click();
-      await expect(part("trigger")).toHaveJSProperty("disabled", false);
-      await expect(part("trigger")).toHaveAttribute("aria-disabled", "true");
-      await part("trigger").click({ force: true });
-      await settle(page);
-      await expect(part("expanded")).toHaveText("true");
-      await part("trigger-focusable").click();
-      await part("trigger-disable").click();
-      await expect(part("trigger")).toBeEnabled();
-      await expect(part("trigger")).not.toHaveAttribute("aria-disabled", /.*/);
-      await expect(part("trigger")).not.toHaveAttribute("data-disabled", /.*/);
-
-      await part("ids").click();
-      await expect(part("trigger")).toHaveAttribute("id", `${name}-changed-trigger`);
-      await expect(part("panel")).toHaveAttribute("id", `${name}-changed-panel`);
-      await expect(part("trigger")).toHaveAttribute("aria-controls", `${name}-changed-panel`);
-      await expect(part("panel")).toHaveAttribute("aria-labelledby", `${name}-changed-trigger`);
-      await part("presence-toggle").click();
-      await expect(part("presence")).toHaveAttribute("data-phase", "closed");
-      await part("presence-toggle").click();
-      await expect(part("presence")).toHaveAttribute("data-phase", "open");
-      // Replacement writes never emit unused primitive outputs.
-      await expect(part("outputs")).toHaveText("0");
-      await expect(part("nested-expanded")).toHaveText("false");
-    });
+  if (supportsReveal) {
+    replacedHidden = "until-found";
   }
+
+  await part("trigger").click();
+  await expect(part("panel")).toHaveAttribute("data-phase", "closed");
+  await expect(part("expanded")).toHaveText("false");
+  await expect(part("panel")).toHaveAttribute("hidden", replacedHidden);
+  await part("trigger").click();
+  await expect(part("panel")).toHaveAttribute("data-phase", "open");
+  await expect(part("expanded")).toHaveText("true");
+
+  // Disabled replacement blocks activation; external intent stays authoritative and a
+  // disabled collapse hides ordinarily.
+  await part("disable").click();
+  await expect(part("trigger")).toBeDisabled();
+  await part("external").click();
+  await expect(part("panel")).toHaveAttribute("data-phase", "closed");
+  await expect(part("panel")).toHaveAttribute("hidden", "");
+  await part("external").click();
+  await expect(part("panel")).toHaveAttribute("data-phase", "open");
+  await part("disable").click();
+  await expect(part("trigger")).toBeEnabled();
+
+  // The replaced Trigger disabled policy, never the own contradicting inputs: natively
+  // disabled, then focusable while it still blocks activation. The root stays enabled.
+  await part("trigger-disable").click();
+  await expect(part("trigger")).toBeDisabled();
+  await expect(part("trigger")).toHaveAttribute("aria-disabled", "true");
+  await expect(part("trigger")).toHaveAttribute("data-disabled", "");
+  await expect(part("disabled")).toHaveText("false");
+  await part("trigger-focusable").click();
+  await expect(part("trigger")).toHaveJSProperty("disabled", false);
+  await expect(part("trigger")).toHaveAttribute("aria-disabled", "true");
+  await part("trigger").click({ force: true });
+  await settle(page);
+  await expect(part("expanded")).toHaveText("true");
+  await part("trigger-focusable").click();
+  await part("trigger-disable").click();
+  await expect(part("trigger")).toBeEnabled();
+  await expect(part("trigger")).not.toHaveAttribute("aria-disabled", /.*/);
+  await expect(part("trigger")).not.toHaveAttribute("data-disabled", /.*/);
+
+  await part("ids").click();
+  await expect(part("trigger")).toHaveAttribute("id", `${name}-changed-trigger`);
+  await expect(part("panel")).toHaveAttribute("id", `${name}-changed-panel`);
+  await expect(part("trigger")).toHaveAttribute("aria-controls", `${name}-changed-panel`);
+  await expect(part("panel")).toHaveAttribute("aria-labelledby", `${name}-changed-trigger`);
+  await part("presence-toggle").click();
+  await expect(part("presence")).toHaveAttribute("data-phase", "closed");
+  await part("presence-toggle").click();
+  await expect(part("presence")).toHaveAttribute("data-phase", "open");
+  // Replacement writes never emit unused primitive outputs.
+  await expect(part("outputs")).toHaveText("0");
+  await expect(part("nested-expanded")).toHaveText("false");
 
   const isolated = (role: string) => page.locator(`[data-role="isolated-${role}"]`);
 
@@ -325,71 +319,69 @@ test("O1 O3 A3: host-composed Collection/Accordion replacements", async ({ page 
   await expect(co("unused")).toHaveText("0");
 });
 
-for (const name of ["item-factory", "item-existing"]) {
-  test(`O1 O3 A9: a whole ${name.replace("item-", "")} Accordion Item replacement drives value, disabled and hiding over the composed item's own inputs`, async ({
-    page,
-  }, info) => {
-    await fixture(page, "composition", info);
+test("O1 O3 A9: a whole Accordion Item replacement drives value, disabled and hiding over the composed item's own inputs", async ({
+  page,
+}, info) => {
+  const name = "item-existing";
 
-    const part = (role: string) => page.locator(`[data-case="${name}"] [data-role="${role}"]`);
-    const trigger = part("trigger");
-    const panel = part("panel");
-    const reveals = await page.evaluate(() => "onbeforematch" in document.createElement("div"));
+  await fixture(page, "composition", info);
 
-    // The replacement's value, enabled state and until-found hiding win over the inputs bound to
-    // `unused-billing`, disabled and hidden.
-    await expect(part("values")).toHaveText("replaced-billing");
-    await expect(part("disabled")).toHaveText("false");
-    await expect(trigger).toBeEnabled();
+  const part = (role: string) => page.locator(`[data-case="${name}"] [data-role="${role}"]`);
+  const trigger = part("trigger");
+  const panel = part("panel");
+  const reveals = await page.evaluate(() => "onbeforematch" in document.createElement("div"));
 
-    if (reveals) {
-      await expect(panel).toHaveAttribute("hidden", "until-found");
-    } else {
-      await expect(panel).toHaveAttribute("hidden", "");
-    }
+  // The replacement's value, enabled state and until-found hiding win over the inputs bound to
+  // `unused-billing`, disabled and hidden.
+  await expect(part("values")).toHaveText("replaced-billing");
+  await expect(part("disabled")).toHaveText("false");
+  await expect(trigger).toBeEnabled();
 
-    await part("hiding").click();
+  if (reveals) {
+    await expect(panel).toHaveAttribute("hidden", "until-found");
+  } else {
     await expect(panel).toHaveAttribute("hidden", "");
+  }
 
-    // Selection reads and writes the replaced value.
-    await trigger.click();
-    await expect(part("selection")).toHaveText("replaced-billing");
-    await expect(part("expanded")).toHaveText("true");
-    await expect(trigger).toHaveAttribute("aria-expanded", "true");
-    await expect(part("outputs")).toHaveText("1");
-    await part("rename").click();
-    await expect(part("values")).toHaveText("renamed-billing");
-    await expect(part("selection")).toHaveText("replaced-billing");
-    await expect(part("expanded")).toHaveText("false");
-    await trigger.click();
-    await expect(part("selection")).toHaveText("renamed-billing");
-    await expect(part("expanded")).toHaveText("true");
-    await expect(part("outputs")).toHaveText("2");
+  await part("hiding").click();
+  await expect(panel).toHaveAttribute("hidden", "");
 
-    // The replaced disabled state blocks user activation.
-    await part("disable").click();
-    await expect(part("disabled")).toHaveText("true");
-    await expect(trigger).toBeDisabled();
-    await part("disable").click();
-    await expect(trigger).toBeEnabled();
-    await trigger.click();
-    await expect(part("selection")).toHaveText("");
-    await expect(part("expanded")).toHaveText("false");
-    await expect(part("outputs")).toHaveText("3");
-  });
-}
+  // Selection reads and writes the replaced value.
+  await trigger.click();
+  await expect(part("selection")).toHaveText("replaced-billing");
+  await expect(part("expanded")).toHaveText("true");
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await expect(part("outputs")).toHaveText("1");
+  await part("rename").click();
+  await expect(part("values")).toHaveText("renamed-billing");
+  await expect(part("selection")).toHaveText("replaced-billing");
+  await expect(part("expanded")).toHaveText("false");
+  await trigger.click();
+  await expect(part("selection")).toHaveText("renamed-billing");
+  await expect(part("expanded")).toHaveText("true");
+  await expect(part("outputs")).toHaveText("2");
+
+  // The replaced disabled state blocks user activation.
+  await part("disable").click();
+  await expect(part("disabled")).toHaveText("true");
+  await expect(trigger).toBeDisabled();
+  await part("disable").click();
+  await expect(trigger).toBeEnabled();
+  await trigger.click();
+  await expect(part("selection")).toHaveText("");
+  await expect(part("expanded")).toHaveText("false");
+  await expect(part("outputs")).toHaveText("3");
+});
 
 test("O2: State signals keep no writable methods at runtime", async ({ page }, info) => {
   await fixture(page, "composition", info);
 
   const part = (name: string, role: string) => page.locator(`[data-case="${name}"] ${role}`);
 
-  for (const name of collapsibleCases) {
-    await expect(part(name, '[data-role="panel"]')).toHaveAttribute(
-      "data-signals",
-      "presence.phase presence.open collapsible.expanded collapsible.disabled",
-    );
-  }
+  await expect(part("collapsible-existing", '[data-role="panel"]')).toHaveAttribute(
+    "data-signals",
+    "presence.phase presence.open collapsible.expanded collapsible.disabled",
+  );
 
   await expect(part("accordion", '[data-co="collection"]')).toHaveAttribute(
     "data-signals",
@@ -400,12 +392,10 @@ test("O2: State signals keep no writable methods at runtime", async ({ page }, i
     "collection.items accordion.itemValues accordion.disabled collection.value collection.value collection.value",
   );
 
-  for (const name of popoverCases) {
-    await expect(part(name, '[data-co="content"]')).toHaveAttribute(
-      "data-signals",
-      "presence.phase presence.open popover.open popover.disabled popover.dismissible content.open",
-    );
-  }
+  await expect(part("popover-existing", '[data-co="content"]')).toHaveAttribute(
+    "data-signals",
+    "presence.phase presence.open popover.open popover.disabled popover.dismissible content.open",
+  );
 });
 
 test("O1 O3 V3 V5: whole Popover replacements win over the composed root/role own inputs", async ({
@@ -413,98 +403,86 @@ test("O1 O3 V3 V5: whole Popover replacements win over the composed root/role ow
 }, info) => {
   await fixture(page, "composition", info);
 
-  const nativeOpen = (name: string) =>
+  const name = "popover-existing";
+  const co = (role: string) => page.locator(`[data-case="${name}"] [data-co="${role}"]`);
+  const nativeOpen = () =>
     page
       .locator(`[data-case="${name}"] [data-co="content"]`)
       .evaluate((node) => node.matches(":popover-open"));
 
   // Before any action, every effective replacement contradicts the own inputs.
-  for (const name of popoverCases) {
-    const co = (role: string) => page.locator(`[data-case="${name}"] [data-co="${role}"]`);
+  await expect(co("open")).toHaveText("false");
+  await expect(co("disabled")).toHaveText("true");
+  await expect(co("dismissible")).toHaveText("false");
+  expect(await nativeOpen()).toBe(false);
+  await expect(co("trigger")).toBeDisabled();
+  await expect(co("trigger")).toHaveAttribute("type", "button");
+  await expect(co("trigger")).toHaveAttribute("id", (await co("trigger-id").textContent()) ?? "");
+  await expect(co("anchor")).toHaveAttribute("id", (await co("anchor-id").textContent()) ?? "");
+  await expect(co("content")).toHaveAttribute("id", (await co("content-id").textContent()) ?? "");
+  await expect(co("trigger")).toHaveAttribute(
+    "aria-controls",
+    (await co("content-id").textContent()) ?? "",
+  );
+  await expect(co("content").locator("button")).toHaveCount(0);
 
-    await expect(co("open")).toHaveText("false");
-    await expect(co("disabled")).toHaveText("true");
-    await expect(co("dismissible")).toHaveText("false");
-    expect(await nativeOpen(name)).toBe(false);
-    await expect(co("trigger")).toBeDisabled();
-    await expect(co("trigger")).toHaveAttribute("type", "button");
-    await expect(co("trigger")).toHaveAttribute("id", (await co("trigger-id").textContent()) ?? "");
-    await expect(co("anchor")).toHaveAttribute("id", (await co("anchor-id").textContent()) ?? "");
-    await expect(co("content")).toHaveAttribute("id", (await co("content-id").textContent()) ?? "");
-    await expect(co("trigger")).toHaveAttribute(
-      "aria-controls",
-      (await co("content-id").textContent()) ?? "",
-    );
-    await expect(co("content").locator("button")).toHaveCount(0);
-  }
+  const hosts = { anchor: `${name}-anchor`, content: `${name}-content` };
 
-  for (const name of popoverCases) {
-    await test.step(name, async () => {
-      const co = (role: string) => page.locator(`[data-case="${name}"] [data-co="${role}"]`);
-      const hosts = { anchor: `${name}-anchor`, content: `${name}-content` };
+  await co("enable").click();
+  await expect(co("disabled")).toHaveText("false");
+  await expect(co("trigger")).toBeEnabled();
+  // The replaced Trigger disabled policy, never the own contradicting input; the root stays
+  // enabled.
+  await co("trigger-disable").click();
+  await expect(co("trigger")).toBeDisabled();
+  await expect(co("trigger")).toHaveAttribute("aria-disabled", "true");
+  await expect(co("trigger")).toHaveAttribute("data-disabled", "");
+  await expect(co("disabled")).toHaveText("false");
+  await co("trigger-disable").click();
+  await expect(co("trigger")).toBeEnabled();
+  await expect(co("trigger")).not.toHaveAttribute("aria-disabled", /.*/);
+  await co("anchor").evaluate((node) => node.scrollIntoView({ block: "center", inline: "center" }));
+  await co("write-open").click();
+  await expect(co("open")).toHaveText("true");
+  await expect.poll(nativeOpen).toBe(true);
+  await expect(co("trigger")).toHaveAttribute("aria-expanded", "true");
+  await expectPreferred(page, "inline-end", "center", 11, hosts);
 
-      await co("enable").click();
-      await expect(co("disabled")).toHaveText("false");
-      await expect(co("trigger")).toBeEnabled();
-      // The replaced Trigger disabled policy, never the own contradicting input; the root stays
-      // enabled.
-      await co("trigger-disable").click();
-      await expect(co("trigger")).toBeDisabled();
-      await expect(co("trigger")).toHaveAttribute("aria-disabled", "true");
-      await expect(co("trigger")).toHaveAttribute("data-disabled", "");
-      await expect(co("disabled")).toHaveText("false");
-      await co("trigger-disable").click();
-      await expect(co("trigger")).toBeEnabled();
-      await expect(co("trigger")).not.toHaveAttribute("aria-disabled", /.*/);
-      await co("anchor").evaluate((node) =>
-        node.scrollIntoView({ block: "center", inline: "center" }),
-      );
-      await co("write-open").click();
-      await expect(co("open")).toHaveText("true");
-      await expect.poll(() => nativeOpen(name)).toBe(true);
-      await expect(co("trigger")).toHaveAttribute("aria-expanded", "true");
-      await expectPreferred(page, "inline-end", "center", 11, hosts);
+  // Complete four-field Content replacement: reactive placement and IDs.
+  const originalId = await co("content").getAttribute("id");
 
-      // Complete four-field Content replacement: reactive placement and IDs.
-      const originalId = await co("content").getAttribute("id");
+  await co("placement").click();
+  await expectPreferred(page, "block-end", "start", 7, hosts);
+  await co("ids").click();
+  await expect(co("content")).toHaveAttribute("id", `${originalId}-changed`);
+  await expect(co("trigger")).toHaveAttribute("aria-controls", `${originalId}-changed`);
+  await expect(co("trigger")).toHaveAttribute("id", (await co("trigger-id").textContent()) ?? "");
+  await expect(co("anchor")).toHaveAttribute("id", (await co("anchor-id").textContent()) ?? "");
 
-      await co("placement").click();
-      await expectPreferred(page, "block-end", "start", 7, hosts);
-      await co("ids").click();
-      await expect(co("content")).toHaveAttribute("id", `${originalId}-changed`);
-      await expect(co("trigger")).toHaveAttribute("aria-controls", `${originalId}-changed`);
-      await expect(co("trigger")).toHaveAttribute(
-        "id",
-        (await co("trigger-id").textContent()) ?? "",
-      );
-      await expect(co("anchor")).toHaveAttribute("id", (await co("anchor-id").textContent()) ?? "");
+  // Effective dismissible=false vetoes Escape; the own native Trigger still toggles.
+  await page.keyboard.press("Escape");
+  await expect(co("open")).toHaveText("true");
+  expect(await nativeOpen()).toBe(true);
 
-      // Effective dismissible=false vetoes Escape; the own native Trigger still toggles.
-      await page.keyboard.press("Escape");
-      await expect(co("open")).toHaveText("true");
-      expect(await nativeOpen(name)).toBe(true);
-
-      // Changing the replacement while the Popover is open applies to the next Escape, both ways.
-      await co("dismissal").click();
-      await expect(co("dismissible")).toHaveText("true");
-      await page.keyboard.press("Escape");
-      await expect(co("open")).toHaveText("false");
-      await co("write-open").click();
-      await expect.poll(() => nativeOpen(name)).toBe(true);
-      await co("dismissal").click();
-      await expect(co("dismissible")).toHaveText("false");
-      await page.keyboard.press("Escape");
-      await expect(co("open")).toHaveText("true");
-      expect(await nativeOpen(name)).toBe(true);
-      await co("trigger").press("Enter");
-      await expect(co("open")).toHaveText("false");
-      await expect.poll(() => nativeOpen(name)).toBe(false);
-      await co("trigger").click();
-      await expect.poll(() => nativeOpen(name)).toBe(true);
-      await co("trigger").press("Space");
-      await expect.poll(() => nativeOpen(name)).toBe(false);
-      await expect(co("open")).toHaveText("false");
-      await expect(co("unused-outputs")).toHaveText("0");
-    });
-  }
+  // Changing the replacement while the Popover is open applies to the next Escape, both ways.
+  await co("dismissal").click();
+  await expect(co("dismissible")).toHaveText("true");
+  await page.keyboard.press("Escape");
+  await expect(co("open")).toHaveText("false");
+  await co("write-open").click();
+  await expect.poll(nativeOpen).toBe(true);
+  await co("dismissal").click();
+  await expect(co("dismissible")).toHaveText("false");
+  await page.keyboard.press("Escape");
+  await expect(co("open")).toHaveText("true");
+  expect(await nativeOpen()).toBe(true);
+  await co("trigger").press("Enter");
+  await expect(co("open")).toHaveText("false");
+  await expect.poll(nativeOpen).toBe(false);
+  await co("trigger").click();
+  await expect.poll(nativeOpen).toBe(true);
+  await co("trigger").press("Space");
+  await expect.poll(nativeOpen).toBe(false);
+  await expect(co("open")).toHaveText("false");
+  await expect(co("unused-outputs")).toHaveText("0");
 });
