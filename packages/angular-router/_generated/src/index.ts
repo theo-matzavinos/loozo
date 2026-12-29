@@ -36,8 +36,8 @@ import {
   type ParamsOf,
   type SearchOf,
   type UrlValues,
-  type PathlessUrlValues,
-  type PathUrlValues,
+  type UrlValuesWithoutParams,
+  type UrlValuesWithParams,
   type SearchFieldOf,
   type FragmentsOf,
   type TitleOf,
@@ -77,24 +77,28 @@ type IsUnion<Value, Whole = Value> = Value extends unknown
 
 // Own-route records are single object types, not intersections, so a bare
 // string cannot match through String's own `search` method (see UrlValues).
-interface PathlessOwnLink<Search, Fragment> extends PathlessUrlValues<Search, Fragment> {
+interface OwnLinkWithoutParams<Search, Fragment> extends UrlValuesWithoutParams<Search, Fragment> {
   /** Omitted: this exact declaration, not its pathless winner. */
   readonly to?: undefined;
 }
-interface PathOwnLink<Params, Search, Fragment> extends PathUrlValues<Params, Search, Fragment> {
+interface OwnLinkWithParams<Params, Search, Fragment> extends UrlValuesWithParams<
+  Params,
+  Search,
+  Fragment
+> {
   /** Omitted: this exact declaration, not its pathless winner. */
   readonly to?: undefined;
 }
-interface PathlessOwnNavigation<Search, Fragment>
-  extends PathlessOwnLink<Search, Fragment>, NavigationBehaviorOptions {}
-interface PathOwnNavigation<Params, Search, Fragment>
-  extends PathOwnLink<Params, Search, Fragment>, NavigationBehaviorOptions {}
+interface OwnNavigationWithoutParams<Search, Fragment>
+  extends OwnLinkWithoutParams<Search, Fragment>, NavigationBehaviorOptions {}
+interface OwnNavigationWithParams<Params, Search, Fragment>
+  extends OwnLinkWithParams<Params, Search, Fragment>, NavigationBehaviorOptions {}
 type OwnLink<
   Target extends AnyRoute,
   Keys extends keyof SearchOf<Target>,
 > = keyof ParamsOf<Target> extends never
-  ? PathlessOwnLink<SearchFieldOf<Target, Keys>, FragmentsOf<Target>>
-  : PathOwnLink<ParamsOf<Target>, SearchFieldOf<Target, Keys>, FragmentsOf<Target>>;
+  ? OwnLinkWithoutParams<SearchFieldOf<Target, Keys>, FragmentsOf<Target>>
+  : OwnLinkWithParams<ParamsOf<Target>, SearchFieldOf<Target, Keys>, FragmentsOf<Target>>;
 // The `..` target's URL schema, unwrapped from its destination. A conditional infer, not
 // `TargetOf<P> & AnyRoute`: AnyRoute's `any` members would widen the inferred params.
 type Up<Parent> = Parent extends Destination<infer Target, any> ? Target : never;
@@ -102,8 +106,8 @@ type OwnNavigation<
   Target extends AnyRoute,
   Keys extends keyof SearchOf<Target>,
 > = keyof ParamsOf<Target> extends never
-  ? PathlessOwnNavigation<SearchFieldOf<Target, Keys>, FragmentsOf<Target>>
-  : PathOwnNavigation<ParamsOf<Target>, SearchFieldOf<Target, Keys>, FragmentsOf<Target>>;
+  ? OwnNavigationWithoutParams<SearchFieldOf<Target, Keys>, FragmentsOf<Target>>
+  : OwnNavigationWithParams<ParamsOf<Target>, SearchFieldOf<Target, Keys>, FragmentsOf<Target>>;
 interface CloseValues {
   /** Closes the whole named-outlet branch: no URL values. */
   readonly close: true;

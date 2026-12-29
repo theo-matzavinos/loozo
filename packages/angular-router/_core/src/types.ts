@@ -440,7 +440,7 @@ export type SearchFieldOf<Target extends AnyRoute, SearchKeys> =
 // well; a forbidden one stays `never`.
 type OptionalField<Value> = [Value] extends [never] ? never : Value | undefined;
 /** URL values for a destination without effective path params. */
-export type PathlessUrlValues<Search, Fragment> = {
+export type UrlValuesWithoutParams<Search, Fragment> = {
   /** Forbidden: the destination has no effective path params. */
   params?: never;
   /** Any declared search values; absent or undefined values are omitted, the whole record too. `never` when the destination declares no search. */
@@ -449,7 +449,7 @@ export type PathlessUrlValues<Search, Fragment> = {
   fragment?: OptionalField<Fragment>;
 };
 /** URL values for a destination with effective path params. */
-export type PathUrlValues<Params, Search, Fragment> = {
+export type UrlValuesWithParams<Params, Search, Fragment> = {
   /** All effective path values; catchalls are readonly element-value arrays. */
   params: Params;
   /** Any declared search values; absent or undefined values are omitted, the whole record too. `never` when the destination declares no search. */
@@ -479,8 +479,8 @@ export type UrlValues<
   Target extends AnyRoute,
   SearchKeys extends keyof SearchOf<Target> = keyof SearchOf<Target>,
 > = keyof ParamsOf<Target> extends never
-  ? PathlessUrlValues<SearchFieldOf<Target, SearchKeys>, FragmentsOf<Target>>
-  : PathUrlValues<ParamsOf<Target>, SearchFieldOf<Target, SearchKeys>, FragmentsOf<Target>>;
+  ? UrlValuesWithoutParams<SearchFieldOf<Target, SearchKeys>, FragmentsOf<Target>>
+  : UrlValuesWithParams<ParamsOf<Target>, SearchFieldOf<Target, SearchKeys>, FragmentsOf<Target>>;
 
 type CompatibleKeys<Source, Value> = {
   [Key in keyof Source]: Source[Key] extends Value ? Key : never;
