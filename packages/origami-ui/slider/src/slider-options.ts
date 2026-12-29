@@ -1,5 +1,5 @@
-import { forwardRef } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
+import { ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 
 /**
  * The Slider's axis: `horizontal` runs along the inline axis, from the start edge in the Track's
@@ -8,7 +8,7 @@ import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angu
 export type OrigamiSliderOrientation = "horizontal" | "vertical";
 
 /** Effective Slider configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiSliderOptions {
+export abstract class OrigamiSliderOptions extends ɵReplaceableOptions {
   /**
    * Writable value; the direct directive model defaults to 0. Only a user's key or pointer input
    * writes it, with an allowed value. An external value is never normalized or written back: an
@@ -42,18 +42,6 @@ export abstract class OrigamiSliderOptions {
    * other value is horizontal.
    */
   abstract readonly orientation: Signal<OrigamiSliderOrientation>;
-
-  /**
-   * Replaces Slider Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiSliderOptions> | AbstractType<OrigamiSliderOptions>,
-  ): Provider {
-    return { provide: OrigamiSliderOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Slider Options with a structurally compatible result.

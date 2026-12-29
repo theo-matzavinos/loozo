@@ -1,5 +1,5 @@
-import { forwardRef } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
+import { ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import type { OrigamiSliderOrientation } from "./slider-options";
 
 /**
@@ -7,7 +7,7 @@ import type { OrigamiSliderOrientation } from "./slider-options";
  * with unused defaults. Its bounds are `minValue` and `maxValue` because Signal Forms reserves
  * `min` and `max` on a `[formField]` host for number fields.
  */
-export abstract class OrigamiSliderMultipleOptions {
+export abstract class OrigamiSliderMultipleOptions extends ɵReplaceableOptions {
   /**
    * Writable values, one per Thumb in DOM order; the direct directive model defaults to `[]`. Only
    * a user's key or pointer input writes it: a fresh array with one value changed to an allowed
@@ -47,18 +47,6 @@ export abstract class OrigamiSliderMultipleOptions {
    * right-to-left text. Any other value is horizontal.
    */
   abstract readonly orientation: Signal<OrigamiSliderOrientation>;
-
-  /**
-   * Replaces the Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiSliderMultipleOptions> | AbstractType<OrigamiSliderMultipleOptions>,
-  ): Provider {
-    return { provide: OrigamiSliderMultipleOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Options with a structurally compatible result.

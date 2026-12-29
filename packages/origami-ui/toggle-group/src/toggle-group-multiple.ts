@@ -4,7 +4,6 @@ import {
   ElementRef,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   model,
@@ -17,7 +16,7 @@ import {
   ɵrequestMultipleSelection,
 } from "@loozo/origami-ui/collection";
 import { ɵOrigamiFieldMembership } from "@loozo/origami-ui/field";
-import { injectDeferred, ɵOrigamiDescribedBy } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵOrigamiDescribedBy, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import {
   OrigamiToggleGroupState,
   ownRovingFocus,
@@ -28,7 +27,7 @@ import {
 import type { OrigamiToggleGroupOrientation } from "./toggle-group";
 
 /** Effective Multiple configuration; it has no Single `deselectable` policy. */
-export abstract class OrigamiToggleGroupMultipleOptions {
+export abstract class OrigamiToggleGroupMultipleOptions extends ɵReplaceableOptions {
   /**
    * Writable readonly-array pressed values; the direct directive model defaults to empty. Values
    * no item has persist in order; user activation writes new arrays. External writes remain authoritative.
@@ -42,20 +41,6 @@ export abstract class OrigamiToggleGroupMultipleOptions {
   abstract readonly disabled: Signal<boolean>;
   /** Arrow-key axis; default `horizontal`. Has no effect on a Toolbar Toggle Group, whose Toolbar's orientation applies. */
   abstract readonly orientation: Signal<OrigamiToggleGroupOrientation>;
-
-  /**
-   * Replaces Multiple Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () =>
-      | Type<OrigamiToggleGroupMultipleOptions>
-      | AbstractType<OrigamiToggleGroupMultipleOptions>,
-  ): Provider {
-    return { provide: OrigamiToggleGroupMultipleOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Multiple Options with a structurally compatible result.

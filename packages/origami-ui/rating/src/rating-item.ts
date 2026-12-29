@@ -3,15 +3,14 @@ import {
   Directive,
   ElementRef,
   computed,
-  forwardRef,
   inject,
   input,
   numberAttribute,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import { EventPhase } from "@angular/core/primitives/event-dispatch";
 import { OrigamiButton, OrigamiButtonOptions } from "@loozo/origami-ui/button";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { RatingContext } from "./rating";
 
 /**
@@ -35,24 +34,12 @@ function hasFocus(element: HTMLElement): boolean {
  * registered with the roving focus in `ngOnInit`, after Angular set its inputs, so replacement
  * Options may use required inputs.
  */
-export abstract class OrigamiRatingItemOptions {
+export abstract class OrigamiRatingItemOptions extends ɵReplaceableOptions {
   /**
    * The value this step checks and fills up to: finite, distinct within its root and ascending in
    * DOM order. Not validated: `NaN` never checks or fills.
    */
   abstract readonly value: Signal<number>;
-
-  /**
-   * Replaces item Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiRatingItemOptions> | AbstractType<OrigamiRatingItemOptions>,
-  ): Provider {
-    return { provide: OrigamiRatingItemOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all item Options with a structurally compatible result.

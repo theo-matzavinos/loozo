@@ -1,11 +1,11 @@
-import { forwardRef } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
+import { ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 
 /**
  * Effective password field configuration, replaced as a whole rather than merged with unused
  * defaults.
  */
-export abstract class OrigamiPasswordFieldOptions {
+export abstract class OrigamiPasswordFieldOptions extends ɵReplaceableOptions {
   /**
    * Whether the Input shows its text (`type="text"`); direct default false. A live Toggle press
    * writes its opposite once, and the root's remask writes false when the Input's form submits or
@@ -19,18 +19,6 @@ export abstract class OrigamiPasswordFieldOptions {
    * Direct default false.
    */
   abstract readonly disabled: Signal<boolean>;
-
-  /**
-   * Replaces password field Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiPasswordFieldOptions> | AbstractType<OrigamiPasswordFieldOptions>,
-  ): Provider {
-    return { provide: OrigamiPasswordFieldOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all password field Options with a structurally compatible result, without merging

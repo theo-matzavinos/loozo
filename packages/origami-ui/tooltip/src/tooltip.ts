@@ -4,25 +4,29 @@ import {
   Service,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   model,
   signal,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
 import { ɵOrigamiFloating } from "@loozo/origami-ui/popover";
 import type {
   OrigamiPresenceState,
   ɵOrigamiPresencePresentation,
 } from "@loozo/origami-ui/presence";
-import { injectDeferred, ɵOrigamiLayer, ɵOrigamiPresentationScope } from "@loozo/origami-ui/utils";
+import {
+  injectDeferred,
+  ɵOrigamiLayer,
+  ɵOrigamiPresentationScope,
+  ɵReplaceableOptions,
+} from "@loozo/origami-ui/utils";
 import type { ɵOrigamiIntent } from "@loozo/origami-ui/utils";
 import type { OrigamiTooltipContentOptions } from "./tooltip-content";
 import { TooltipIntent } from "./tooltip-intent";
 
 /** Whole, substitutable root configuration, resolved after construction. */
-export abstract class OrigamiTooltipOptions {
+export abstract class OrigamiTooltipOptions extends ɵReplaceableOptions {
   /**
    * Requested open state; direct model default false. Hover and focus intent, Trigger
    * activation, Escape and outside dismissal write it; it isn't native visibility or exit
@@ -40,18 +44,6 @@ export abstract class OrigamiTooltipOptions {
    * non-finite or negative effective value throws `RangeError` then rather than clamping.
    */
   abstract readonly openDelay: Signal<number>;
-
-  /**
-   * Replaces all root Options with an existing compatible provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class; supports forward
-   *   references.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiTooltipOptions> | AbstractType<OrigamiTooltipOptions>,
-  ): Provider {
-    return { provide: OrigamiTooltipOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all root Options, without merging unused directive defaults.

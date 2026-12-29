@@ -1,27 +1,14 @@
-import { forwardRef } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
+import { ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 
 /** Effective configuration of a table of contents link, replaced as a whole. */
-export abstract class OrigamiTocLinkOptions {
+export abstract class OrigamiTocLinkOptions extends ɵReplaceableOptions {
   /**
    * The ID of the heading this link points to, on this page, required on the directive. Keep it
    * equal to the link's fragment, and unique among the links of one table of contents: two links
    * to one heading are both marked.
    */
   abstract readonly heading: Signal<string>;
-
-  /**
-   * Replaces table of contents link Options with an existing compatible concrete or abstract
-   * provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiTocLinkOptions> | AbstractType<OrigamiTocLinkOptions>,
-  ): Provider {
-    return { provide: OrigamiTocLinkOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all table of contents link Options with a structurally compatible result.

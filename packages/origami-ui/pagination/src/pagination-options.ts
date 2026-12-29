@@ -1,8 +1,8 @@
-import { forwardRef } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
+import { ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 
 /** Effective Pagination configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiPaginationOptions {
+export abstract class OrigamiPaginationOptions extends ɵReplaceableOptions {
   /**
    * The requested page, from 1; direct default 1. It is never corrected: a page outside the pages,
    * fractional or not finite marks and steps from the effective page (floored, clamped to the
@@ -31,18 +31,6 @@ export abstract class OrigamiPaginationOptions {
    * is 0 and one that isn't finite is 1.
    */
   abstract readonly boundaries: Signal<number>;
-
-  /**
-   * Replaces Pagination Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiPaginationOptions> | AbstractType<OrigamiPaginationOptions>,
-  ): Provider {
-    return { provide: OrigamiPaginationOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Pagination Options with a structurally compatible result, without merging unused

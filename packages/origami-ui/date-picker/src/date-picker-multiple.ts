@@ -3,23 +3,22 @@ import {
   Service,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   model,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
 import { outputFromObservable } from "@angular/core/rxjs-interop";
 import type { FormValueControl } from "@angular/forms/signals";
 import { OrigamiPopover, OrigamiPopoverOptions } from "@loozo/origami-ui/popover";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { DatePickerContext, DatePickerRootOptions } from "./date-picker-context";
 
 /**
  * Effective `ogDatePickerMultiple` configuration, replaced as a whole rather than merged with
  * unused defaults.
  */
-export abstract class OrigamiDatePickerMultipleOptions {
+export abstract class OrigamiDatePickerMultipleOptions extends ɵReplaceableOptions {
   /**
    * Writable chosen days, `YYYY-MM-DD` each; the direct directive model defaults to an empty
    * array. Only a toggle in the bound `ogCalendarMultiple` writes it, and not while readonly or
@@ -40,21 +39,6 @@ export abstract class OrigamiDatePickerMultipleOptions {
   abstract readonly disabled: Signal<boolean>;
   /** Opens and browses the bound Calendar without toggling; default false. */
   abstract readonly readonly: Signal<boolean>;
-
-  /**
-   * Replaces Multiple date picker Options with an existing compatible concrete or abstract
-   * provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () =>
-      | Type<OrigamiDatePickerMultipleOptions>
-      | AbstractType<OrigamiDatePickerMultipleOptions>,
-  ): Provider {
-    return { provide: OrigamiDatePickerMultipleOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Multiple date picker Options with a structurally compatible result.

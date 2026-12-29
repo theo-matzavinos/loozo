@@ -1,19 +1,11 @@
-import {
-  DestroyRef,
-  Directive,
-  booleanAttribute,
-  computed,
-  forwardRef,
-  inject,
-  input,
-} from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import { DestroyRef, Directive, booleanAttribute, computed, inject, input } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import { OrigamiButton, OrigamiButtonOptions } from "@loozo/origami-ui/button";
-import { injectDeferred, injectUniqueId } from "@loozo/origami-ui/utils";
+import { injectDeferred, injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { CollapsibleContext } from "./collapsible";
 
 /** Effective Trigger identity and disabled policy; independent of the direct defaults and reactive when replaced. */
-export abstract class OrigamiCollapsibleTriggerOptions {
+export abstract class OrigamiCollapsibleTriggerOptions extends ɵReplaceableOptions {
   /** Effective DOM ID, authoritative for the mounted Panel's `aria-labelledby`. */
   abstract readonly id: Signal<string>;
   /**
@@ -27,20 +19,6 @@ export abstract class OrigamiCollapsibleTriggerOptions {
    * `(click)` listeners still run. Direct default false.
    */
   abstract readonly focusableWhenDisabled: Signal<boolean>;
-
-  /**
-   * Substitutes the Trigger's entire effective Options.
-   * @param type - Supplier of a compatible concrete or abstract provider class, resolved through a
-   *   forward reference.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () =>
-      | Type<OrigamiCollapsibleTriggerOptions>
-      | AbstractType<OrigamiCollapsibleTriggerOptions>,
-  ): Provider {
-    return { provide: OrigamiCollapsibleTriggerOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Whole Trigger Options replacement; unused directive defaults are not merged.

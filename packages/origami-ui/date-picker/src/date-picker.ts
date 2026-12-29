@@ -4,12 +4,11 @@ import {
   Service,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   model,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
 import { outputFromObservable } from "@angular/core/rxjs-interop";
 import type { FormValueControl, ValidationError } from "@angular/forms/signals";
 import {
@@ -19,11 +18,11 @@ import {
 } from "@loozo/origami-ui/date-field";
 import type { OrigamiDateFieldPart } from "@loozo/origami-ui/date-field";
 import { OrigamiPopover, OrigamiPopoverOptions } from "@loozo/origami-ui/popover";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { DatePickerContext, DatePickerRootOptions } from "./date-picker-context";
 
 /** Effective `ogDatePicker` configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiDatePickerOptions {
+export abstract class OrigamiDatePickerOptions extends ɵReplaceableOptions {
   /**
    * Writable chosen day, a civil date `YYYY-MM-DD`, or null; the direct directive model defaults
    * to null. Only a choice in the bound Calendar, the composed date field's commit (the segments,
@@ -50,18 +49,6 @@ export abstract class OrigamiDatePickerOptions {
    * Calendar inside Content has its own `locale`.
    */
   abstract readonly locale: Signal<string>;
-
-  /**
-   * Replaces Date picker Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiDatePickerOptions> | AbstractType<OrigamiDatePickerOptions>,
-  ): Provider {
-    return { provide: OrigamiDatePickerOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Date picker Options with a structurally compatible result.

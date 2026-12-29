@@ -1,8 +1,8 @@
-import { forwardRef } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
+import { ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 
 /** Effective Stepper root configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiStepperOptions {
+export abstract class OrigamiStepperOptions extends ɵReplaceableOptions {
   /**
    * Writable current Step value; the direct directive model defaults to null. Null, or a value no
    * registered Step has, means the first eligible registered Step is current. It is never
@@ -21,18 +21,6 @@ export abstract class OrigamiStepperOptions {
    * they are, and external writes stay authoritative.
    */
   abstract readonly disabled: Signal<boolean>;
-
-  /**
-   * Replaces Stepper Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiStepperOptions> | AbstractType<OrigamiStepperOptions>,
-  ): Provider {
-    return { provide: OrigamiStepperOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Stepper Options with a structurally compatible result.

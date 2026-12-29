@@ -1,11 +1,11 @@
-import { Directive, booleanAttribute, forwardRef, inject, input } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import { Directive, booleanAttribute, inject, input } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import { OrigamiButton, OrigamiButtonOptions } from "@loozo/origami-ui/button";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { DialogContext } from "./dialog";
 
 /** Substitutable Close disabled policy. */
-export abstract class OrigamiDialogCloseOptions {
+export abstract class OrigamiDialogCloseOptions extends ɵReplaceableOptions {
   /** Blocks this button's activation, direct default false. Escape and other dismissal are unaffected. */
   abstract readonly disabled: Signal<boolean>;
   /**
@@ -14,18 +14,6 @@ export abstract class OrigamiDialogCloseOptions {
    * still run. Default false.
    */
   abstract readonly focusableWhenDisabled: Signal<boolean>;
-
-  /**
-   * Substitutes the entire Close configuration.
-   * @param type - Supplier of a compatible concrete or abstract provider class; forward references
-   *   are supported.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiDialogCloseOptions> | AbstractType<OrigamiDialogCloseOptions>,
-  ): Provider {
-    return { provide: OrigamiDialogCloseOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces the entire Close configuration, without merging unused directive defaults.

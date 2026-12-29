@@ -1,41 +1,21 @@
-import {
-  DestroyRef,
-  Directive,
-  ElementRef,
-  afterEveryRender,
-  forwardRef,
-  inject,
-  input,
-} from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import { DestroyRef, Directive, ElementRef, afterEveryRender, inject, input } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import {
   OrigamiCollapsiblePanel,
   OrigamiCollapsiblePanelOptions,
 } from "@loozo/origami-ui/collapsible";
 import { OrigamiPresenceState } from "@loozo/origami-ui/presence";
-import { injectUniqueId } from "@loozo/origami-ui/utils";
+import { injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { NavigationMenuItemContext } from "./navigation-menu-item";
 
 /**
  * Effective upper Panel identity, forwarded to the composed Collapsible Panel Options token.
- * Helper providers replace identity locally.
+ * Helper providers replace identity locally, with no lower Options to replace; it is resolved after
+ * construction.
  */
-export abstract class OrigamiNavigationMenuPanelOptions {
+export abstract class OrigamiNavigationMenuPanelOptions extends ɵReplaceableOptions {
   /** Authoritative reactive DOM ID, named by the mounted Trigger's `aria-controls`. */
   abstract readonly id: Signal<string>;
-
-  /**
-   * Replaces upper Panel configuration; no lower Options replacement is required.
-   * @param type - Compatible concrete or abstract class supplier, allowing forward references.
-   * @returns A local provider, resolved after construction.
-   */
-  static provideExisting(
-    type: () =>
-      | Type<OrigamiNavigationMenuPanelOptions>
-      | AbstractType<OrigamiNavigationMenuPanelOptions>,
-  ): Provider {
-    return { provide: OrigamiNavigationMenuPanelOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces upper Panel identity as a whole.

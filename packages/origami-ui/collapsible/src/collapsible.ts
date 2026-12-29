@@ -3,45 +3,25 @@ import {
   Service,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   model,
   signal,
 } from "@angular/core";
-import type {
-  AbstractType,
-  DestroyRef,
-  Provider,
-  Signal,
-  Type,
-  WritableSignal,
-} from "@angular/core";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import type { DestroyRef, Provider, Signal, WritableSignal } from "@angular/core";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 
 /** Collapsed hiding: default ordinary `hidden`; `until-found` progressive native find-to-reveal where supported, ordinary `hidden` elsewhere, no polyfill. */
 export type OrigamiCollapsibleHiding = "hidden" | "until-found";
 
 /** Effective root configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiCollapsibleOptions {
+export abstract class OrigamiCollapsibleOptions extends ɵReplaceableOptions {
   /** Writable expanded intent; the direct root model defaults to false. External writes remain authoritative. */
   abstract readonly expanded: WritableSignal<boolean>;
   /** Blocks user activation and native reveal requests, not external configuration writes; default false. */
   abstract readonly disabled: Signal<boolean>;
   /** Collapsed hiding policy, default `hidden`; `until-found` is a progressive enhancement without a polyfill. */
   abstract readonly hiding: Signal<OrigamiCollapsibleHiding>;
-
-  /**
-   * Replaces root Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiCollapsibleOptions> | AbstractType<OrigamiCollapsibleOptions>,
-  ): Provider {
-    return { provide: OrigamiCollapsibleOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all root Options with a structurally compatible result.

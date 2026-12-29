@@ -1,5 +1,5 @@
-import { Directive, HostAttributeToken, computed, forwardRef, inject, input } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import { Directive, HostAttributeToken, computed, inject, input } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
 import { ɵOrigamiCalendarPicker } from "@loozo/origami-ui/calendar";
 import {
   OrigamiPopoverContent,
@@ -7,11 +7,11 @@ import {
   OrigamiPopoverContentState,
 } from "@loozo/origami-ui/popover";
 import type { OrigamiPopoverAlign, OrigamiPopoverSide } from "@loozo/origami-ui/popover";
-import { injectUniqueId } from "@loozo/origami-ui/utils";
+import { injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { DatePickerContext } from "./date-picker-context";
 
 /** Whole Content configuration, the composed Popover Content's fields. */
-export abstract class OrigamiDatePickerContentOptions {
+export abstract class OrigamiDatePickerContentOptions extends ɵReplaceableOptions {
   /** Effective reactive DOM ID. */
   abstract readonly id: Signal<string>;
   /** Logical main side against the Trigger, direct default `block-end`. */
@@ -20,19 +20,6 @@ export abstract class OrigamiDatePickerContentOptions {
   abstract readonly align: Signal<OrigamiPopoverAlign>;
   /** Main-side separation in CSS pixels, direct default 0. */
   abstract readonly gap: Signal<number>;
-
-  /**
-   * Replaces every Content Option with an existing compatible provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () =>
-      | Type<OrigamiDatePickerContentOptions>
-      | AbstractType<OrigamiDatePickerContentOptions>,
-  ): Provider {
-    return { provide: OrigamiDatePickerContentOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces every Content Option.

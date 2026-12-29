@@ -4,14 +4,13 @@ import {
   ElementRef,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import { OrigamiButton, OrigamiButtonOptions } from "@loozo/origami-ui/button";
 import { ɵOrigamiRovingFocusContext } from "@loozo/origami-ui/collection";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { RadioGroupContext } from "./radio-group";
 
 /**
@@ -19,7 +18,7 @@ import { RadioGroupContext } from "./radio-group";
  * roving focus in `ngOnInit`, after Angular set its inputs, so replacement Options may use
  * required inputs.
  */
-export abstract class OrigamiRadioGroupItemOptions {
+export abstract class OrigamiRadioGroupItemOptions extends ɵReplaceableOptions {
   /** The value this item checks in its group. */
   abstract readonly value: Signal<string>;
   /**
@@ -34,18 +33,6 @@ export abstract class OrigamiRadioGroupItemOptions {
    * the button's own `(click)` listeners still run. Default false.
    */
   abstract readonly focusableWhenDisabled: Signal<boolean>;
-
-  /**
-   * Replaces item Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiRadioGroupItemOptions> | AbstractType<OrigamiRadioGroupItemOptions>,
-  ): Provider {
-    return { provide: OrigamiRadioGroupItemOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all item Options with a structurally compatible result.

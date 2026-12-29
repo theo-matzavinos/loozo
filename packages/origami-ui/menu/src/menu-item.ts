@@ -4,14 +4,13 @@ import {
   Service,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import { outputFromObservable } from "@angular/core/rxjs-interop";
 import { OrigamiButton, OrigamiButtonOptions } from "@loozo/origami-ui/button";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import type { Observable } from "rxjs";
 import { MenuItemContext } from "./menu-item-context";
 
@@ -19,7 +18,7 @@ import { MenuItemContext } from "./menu-item-context";
  * Effective item configuration. Other parts read it only once the item has registered in
  * `ngOnInit`, after Angular set its inputs, so replacement Options may use required inputs.
  */
-export abstract class OrigamiMenuItemOptions {
+export abstract class OrigamiMenuItemOptions extends ɵReplaceableOptions {
   /**
    * Keeps the item from activating; default false. A disabled item stays focusable and is still
    * reached by arrows and typeahead: `aria-disabled="true"` and `data-disabled`, never native
@@ -31,18 +30,6 @@ export abstract class OrigamiMenuItemOptions {
    * when a key is pressed.
    */
   abstract readonly label: Signal<string | null>;
-
-  /**
-   * Replaces item Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiMenuItemOptions> | AbstractType<OrigamiMenuItemOptions>,
-  ): Provider {
-    return { provide: OrigamiMenuItemOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all item Options with a structurally compatible result.

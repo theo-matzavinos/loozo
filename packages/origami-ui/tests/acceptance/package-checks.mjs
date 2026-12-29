@@ -78,6 +78,7 @@ for (const [entrypoint, expected] of Object.entries(inventory)) {
     ["popover", "ɵOrigamiPopoverElementAnchor"],
     ["popover", "ɵOrigamiPopoverBoundary"],
     ["utils", "ɵOrigamiDescribedBy"],
+    ["utils", "ɵReplaceableOptions"],
   ]) {
     if (entrypoint === owner) {
       assert.ok(actual.includes(root), `Compiler-required ${root} importability must be preserved`);

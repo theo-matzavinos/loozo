@@ -4,13 +4,12 @@ import {
   Service,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   linkedSignal,
   model,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
 import { outputFromObservable } from "@angular/core/rxjs-interop";
 import type { FormValueControl, ValidationError } from "@angular/forms/signals";
 import {
@@ -21,14 +20,14 @@ import {
 } from "@loozo/origami-ui/date-field";
 import type { OrigamiDateFieldPart } from "@loozo/origami-ui/date-field";
 import { OrigamiPopover, OrigamiPopoverOptions } from "@loozo/origami-ui/popover";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { DatePickerContext, DatePickerRootOptions } from "./date-picker-context";
 
 /**
  * Effective `ogDateTimePicker` configuration, replaced as a whole rather than merged with unused
  * defaults.
  */
-export abstract class OrigamiDateTimePickerOptions {
+export abstract class OrigamiDateTimePickerOptions extends ɵReplaceableOptions {
   /**
    * Writable local date-time, `YYYY-MM-DDTHH:mm` or `YYYY-MM-DDTHH:mm:ss` with no time zone, or
    * null; the direct directive model defaults to null. Only the composed date-time field's commit
@@ -62,18 +61,6 @@ export abstract class OrigamiDateTimePickerOptions {
   abstract readonly precision: Signal<"minute" | "second">;
   /** The segments' hour cycle, 12 or 24; default null, the locale's. */
   abstract readonly hourCycle: Signal<12 | 24 | null>;
-
-  /**
-   * Replaces Date-time picker Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiDateTimePickerOptions> | AbstractType<OrigamiDateTimePickerOptions>,
-  ): Provider {
-    return { provide: OrigamiDateTimePickerOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Date-time picker Options with a structurally compatible result.

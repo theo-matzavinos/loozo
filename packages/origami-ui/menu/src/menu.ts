@@ -4,22 +4,22 @@ import {
   Service,
   booleanAttribute,
   computed,
-  forwardRef,
   inject,
   input,
   model,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
 import {
   OrigamiPopover,
   OrigamiPopoverOptions,
   ɵOrigamiPopoverInputOwner,
 } from "@loozo/origami-ui/popover";
+import { ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { MenuContext, MenuHost, MenuRootOptions } from "./menu-context";
 import { ɵOrigamiMenuRoot } from "./menu-root";
 
 /** Effective root configuration, replaced as a whole rather than merged with unused defaults. */
-export abstract class OrigamiMenuOptions {
+export abstract class OrigamiMenuOptions extends ɵReplaceableOptions {
   /**
    * Writable requested open state; the direct model defaults to false. Opening from the Trigger,
    * activating an item, Escape, Tab and an outside click write it. External writes remain
@@ -35,18 +35,6 @@ export abstract class OrigamiMenuOptions {
    * an open menu; external writes, also while disabled, remain authoritative.
    */
   abstract readonly disabled: Signal<boolean>;
-
-  /**
-   * Replaces Menu Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiMenuOptions> | AbstractType<OrigamiMenuOptions>,
-  ): Provider {
-    return { provide: OrigamiMenuOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces all Menu Options with a structurally compatible result.

@@ -1,25 +1,13 @@
-import { forwardRef } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
+import { ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 
 /** Substitutable Color field Input identity. */
-export abstract class OrigamiColorFieldInputOptions {
+export abstract class OrigamiColorFieldInputOptions extends ɵReplaceableOptions {
   /**
    * Effective reactive DOM ID; a Field's `<label for>` names it. Generated identity is only the
    * direct directive's default.
    */
   abstract readonly id: Signal<string>;
-
-  /**
-   * Replaces Input Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class, allowing forward
-   *   references and host-directive composition.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiColorFieldInputOptions> | AbstractType<OrigamiColorFieldInputOptions>,
-  ): Provider {
-    return { provide: OrigamiColorFieldInputOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces the Input Options without merging unused directive defaults.

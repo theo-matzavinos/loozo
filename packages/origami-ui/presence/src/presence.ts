@@ -6,14 +6,13 @@ import {
   Service,
   afterEveryRender,
   computed,
-  forwardRef,
   inject,
   linkedSignal,
   model,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import { isPlatformServer } from "@angular/common";
-import { injectDeferred } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { ɵOrigamiPresencePresentation } from "./presence-presentation";
 import type { ɵOrigamiPresenceTransition } from "./presence-presentation";
 
@@ -21,21 +20,9 @@ import type { ɵOrigamiPresenceTransition } from "./presence-presentation";
 export type OrigamiPresencePhase = "opening" | "open" | "closing" | "closed";
 
 /** Substitutable Presence configuration, resolved after the owning directive is constructed. */
-export abstract class OrigamiPresenceOptions {
+export abstract class OrigamiPresenceOptions extends ɵReplaceableOptions {
   /** Desired presence. The direct directive's model defaults to false. */
   abstract readonly present: Signal<boolean>;
-
-  /**
-   * Replaces all effective Options with an existing compatible provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class; forward references
-   *   are supported.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiPresenceOptions> | AbstractType<OrigamiPresenceOptions>,
-  ): Provider {
-    return { provide: OrigamiPresenceOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces effective Options with a structurally compatible factory result.

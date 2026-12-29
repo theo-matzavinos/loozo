@@ -1,11 +1,11 @@
-import { forwardRef } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type, WritableSignal } from "@angular/core";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
+import { ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 
 /**
  * Effective `ogTimeField` configuration, replaced as a whole rather than merged with unused
  * defaults.
  */
-export abstract class OrigamiTimeFieldOptions {
+export abstract class OrigamiTimeFieldOptions extends ɵReplaceableOptions {
   /**
    * Writable committed value: a wall-clock time, `HH:mm` at minute precision or `HH:mm:ss` at
    * second precision, 00:00 to 23:59:59, or null; the direct directive model defaults to null. It
@@ -41,18 +41,6 @@ export abstract class OrigamiTimeFieldOptions {
   abstract readonly disabled: Signal<boolean>;
   /** Blocks editing while the segments still focus and move; direct default false. */
   abstract readonly readonly: Signal<boolean>;
-
-  /**
-   * Replaces time field Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class; forward references
-   *   are supported.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiTimeFieldOptions> | AbstractType<OrigamiTimeFieldOptions>,
-  ): Provider {
-    return { provide: OrigamiTimeFieldOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces the entire time field Options configuration without merging unused directive

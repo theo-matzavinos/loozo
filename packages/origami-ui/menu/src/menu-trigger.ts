@@ -5,25 +5,24 @@ import {
   booleanAttribute,
   computed,
   effect,
-  forwardRef,
   inject,
   input,
   signal,
   untracked,
 } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import {
   OrigamiPopoverAnchor,
   OrigamiPopoverAnchorOptions,
   OrigamiPopoverTrigger,
   OrigamiPopoverTriggerOptions,
 } from "@loozo/origami-ui/popover";
-import { injectDeferred, injectUniqueId } from "@loozo/origami-ui/utils";
+import { injectDeferred, injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { OrigamiMenuState } from "./menu";
 import { MenuContext } from "./menu-context";
 
 /** Substitutable Trigger identity and disabled policy; it supplies the composed Popover Trigger's and Anchor's Options. */
-export abstract class OrigamiMenuTriggerOptions {
+export abstract class OrigamiMenuTriggerOptions extends ɵReplaceableOptions {
   /** Effective reactive DOM ID, which also names the menu (Content's `aria-labelledby`). */
   abstract readonly id: Signal<string>;
   /**
@@ -37,18 +36,6 @@ export abstract class OrigamiMenuTriggerOptions {
    * blocked, but the button's own `(click)` listeners still run. Default false.
    */
   abstract readonly focusableWhenDisabled: Signal<boolean>;
-
-  /**
-   * Replaces Trigger Options with an existing compatible concrete or abstract provider.
-   * @param type - Supplier of a compatible concrete or abstract provider class; forward references
-   *   are supported.
-   * @returns A local provider.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiMenuTriggerOptions> | AbstractType<OrigamiMenuTriggerOptions>,
-  ): Provider {
-    return { provide: OrigamiMenuTriggerOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces the entire Trigger Options configuration without merging unused directive defaults.

@@ -1,31 +1,21 @@
-import { Directive, forwardRef, inject, input } from "@angular/core";
-import type { AbstractType, Provider, Signal, Type } from "@angular/core";
+import { Directive, inject, input } from "@angular/core";
+import type { Provider, Signal } from "@angular/core";
 import {
   OrigamiCollapsiblePanel,
   OrigamiCollapsiblePanelOptions,
 } from "@loozo/origami-ui/collapsible";
 import { OrigamiPresenceState } from "@loozo/origami-ui/presence";
-import { injectUniqueId } from "@loozo/origami-ui/utils";
+import { injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { AccordionItemContext } from "./accordion-item";
 
 /**
  * Effective upper Panel identity, forwarded to the composed Collapsible Options token.
- * Helper providers replace identity locally.
+ * Helper providers replace identity locally, with no lower Options to replace; it is resolved after
+ * construction.
  */
-export abstract class OrigamiAccordionPanelOptions {
+export abstract class OrigamiAccordionPanelOptions extends ɵReplaceableOptions {
   /** Authoritative reactive DOM ID, named by the mounted Trigger's aria-controls. */
   abstract readonly id: Signal<string>;
-
-  /**
-   * Replaces upper Panel configuration; no lower Options replacement is required.
-   * @param type - Compatible concrete or abstract class supplier, allowing forward references.
-   * @returns A local provider, resolved after construction.
-   */
-  static provideExisting(
-    type: () => Type<OrigamiAccordionPanelOptions> | AbstractType<OrigamiAccordionPanelOptions>,
-  ): Provider {
-    return { provide: OrigamiAccordionPanelOptions, useExisting: forwardRef(type) };
-  }
 
   /**
    * Replaces upper Panel identity as a whole.
