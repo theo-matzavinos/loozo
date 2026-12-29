@@ -7,7 +7,6 @@
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { inflateSync } from "node:zlib";
 import { chromium } from "playwright";
 import { expect } from "playwright/test";
 import { disclosurePanelClasses } from "../components/disclosure/disclosure.ts";
@@ -2081,39 +2080,47 @@ try {
       };
     });
   const shot = (selector) => page.locator(selector).screenshot({ animations: "disabled" });
+  // A screenshot's RGBA bytes, decoded by the page through a canvas.
+  const pixelsOf = async (png) => {
+    const { width, bytes } = await page.evaluate(async (base64) => {
+      const response = await fetch(`data:image/png;base64,${base64}`);
+      const image = await createImageBitmap(await response.blob());
+      const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
+
+      context.drawImage(image, 0, 0);
+
+      const { data } = context.getImageData(0, 0, image.width, image.height);
+
+      return { width: image.width, bytes: new Uint8Array(data.buffer).toBase64() };
+    }, png.toString("base64"));
+
+    return { width, data: Buffer.from(bytes, "base64") };
+  };
+  // Reads one pixel of a screenshot as [r, g, b].
+  const pixelReader = async (png) => {
+    const { width, data } = await pixelsOf(png);
+
+    return (x, y) => [...data.subarray((y * width + x) * 4, (y * width + x) * 4 + 3)];
+  };
   // The largest difference of any channel of any pixel between two same-sized PNGs, out of 255.
   // Switching the input's opacity can re-rasterize the cells' anti-aliased edges by a level or
   // two, while the browser's autofill paint shifts the whole row by tens.
-  const pixelDifference = (first, second) =>
-    page.evaluate(
-      async ([first, second]) => {
-        const pixels = async (base64) => {
-          const image = await createImageBitmap(
-            await (await fetch(`data:image/png;base64,${base64}`)).blob(),
-          );
-          const canvas = new OffscreenCanvas(image.width, image.height);
-          const context = canvas.getContext("2d");
+  const pixelDifference = async (first, second) => {
+    const { data: a } = await pixelsOf(first);
+    const { data: b } = await pixelsOf(second);
 
-          context.drawImage(image, 0, 0);
+    if (a.length !== b.length) {
+      return Infinity;
+    }
 
-          return context.getImageData(0, 0, image.width, image.height).data;
-        };
-        const [a, b] = await Promise.all([pixels(first), pixels(second)]);
+    let largest = 0;
 
-        if (a.length !== b.length) {
-          return Infinity;
-        }
+    for (let index = 0; index < a.length; index++) {
+      largest = Math.max(largest, Math.abs(a[index] - b[index]));
+    }
 
-        let largest = 0;
-
-        for (let index = 0; index < a.length; index++) {
-          largest = Math.max(largest, Math.abs(a[index] - b[index]));
-        }
-
-        return largest;
-      },
-      [first.toString("base64"), second.toString("base64")],
-    );
+    return largest;
+  };
 
   for (const theme of ["dark", "light"]) {
     if (theme === "light") {
@@ -5817,88 +5824,13 @@ try {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
 
-  // Decodes one of Chromium's 8-bit RGB or RGBA screenshots into rows of [r, g, b]. The Calendar,
-  // date entry and SearchBar blocks read pixels with it.
-  const decodePng = (png) => {
-    const data = [];
-    let offset = 8;
-    let width = 0;
-    let height = 0;
-    let channels = 0;
-
-    while (offset < png.length) {
-      const length = png.readUInt32BE(offset);
-      const type = png.toString("ascii", offset + 4, offset + 8);
-      const body = png.subarray(offset + 8, offset + 8 + length);
-
-      if (type === "IHDR") {
-        width = body.readUInt32BE(0);
-        height = body.readUInt32BE(4);
-        assert.equal(body[8], 8, "8-bit PNG");
-        assert.equal(body[12], 0, "non-interlaced PNG");
-        assert.ok(body[9] === 2 || body[9] === 6, "RGB or RGBA PNG");
-        channels = body[9] === 6 ? 4 : 3;
-      }
-
-      if (type === "IDAT") {
-        data.push(body);
-      }
-
-      offset += length + 12;
-    }
-
-    const raw = inflateSync(Buffer.concat(data));
-    const stride = width * channels;
-    const pixels = Buffer.alloc(height * stride);
-
-    for (let y = 0; y < height; y += 1) {
-      const filter = raw[y * (stride + 1)];
-
-      for (let x = 0; x < stride; x += 1) {
-        const value = raw[y * (stride + 1) + 1 + x];
-        const left = x >= channels ? pixels[y * stride + x - channels] : 0;
-        const up = y > 0 ? pixels[(y - 1) * stride + x] : 0;
-        const upLeft = x >= channels && y > 0 ? pixels[(y - 1) * stride + x - channels] : 0;
-        let predictor = 0;
-
-        if (filter === 1) {
-          predictor = left;
-        } else if (filter === 2) {
-          predictor = up;
-        } else if (filter === 3) {
-          predictor = Math.floor((left + up) / 2);
-        } else if (filter === 4) {
-          const estimate = left + up - upLeft;
-          const toLeft = Math.abs(estimate - left);
-          const toUp = Math.abs(estimate - up);
-          const toUpLeft = Math.abs(estimate - upLeft);
-
-          if (toLeft <= toUp && toLeft <= toUpLeft) {
-            predictor = left;
-          } else if (toUp <= toUpLeft) {
-            predictor = up;
-          } else {
-            predictor = upLeft;
-          }
-        }
-
-        pixels[y * stride + x] = (value + predictor) & 0xff;
-      }
-    }
-
-    return (x, y) => {
-      const index = y * stride + x * channels;
-
-      return [pixels[index], pixels[index + 1], pixels[index + 2]];
-    };
-  };
   // The viewport's pixels at whole CSS (DPR 1) coordinates, from one screenshot. Points are
   // offsets from layout edges, which can be fractional; Chromium paints boxes and outlines at
   // edges rounded to the nearest pixel, so the point is rounded the same way.
   const screenPixels = async (points) => {
     await rendered();
 
-    const read = decodePng(await page.screenshot({ animations: "disabled" }));
+    const read = await pixelReader(await page.screenshot({ animations: "disabled" }));
 
     return points.map(([x, y]) => read(Math.round(x), Math.round(y)));
   };
@@ -9666,7 +9598,7 @@ try {
     // computed styles can't tell from ink that is clipped, covered or filled with another color.
     const inkRemovedBy = async (clip, content) => {
       const read = async () =>
-        decodePng(await page.screenshot({ clip, animations: "disabled", caret: "hide" }));
+        pixelReader(await page.screenshot({ clip, animations: "disabled", caret: "hide" }));
       const before = await read();
       const style = await page.addStyleTag({ content });
       const after = await read();
