@@ -731,17 +731,21 @@ function stage(state: Stage): AnyRoute {
 // Starts a chain: same-extension ancestry is kept, mixed extensions are rejected. A route
 // copy's `own` record, when given, ends the chain and closes the contributed steps.
 function start(
-  runtime: RuntimeExtension<ExtensionSpec> | undefined,
   path: string,
   metadata: RouteMetadata,
-  own?: ContributionRecord,
+  declared?: {
+    runtime: RuntimeExtension<ExtensionSpec>;
+    own?: ContributionRecord;
+  },
 ): AnyRoute {
   const inherited = metadata.parent && routeMetadata(metadata.parent).extension;
   let extension: RouteMetadata["extension"];
   let ancestors: readonly ContributionRecord[] = Object.freeze([]);
   let next = 0;
 
-  if (runtime) {
+  if (declared) {
+    const { runtime, own } = declared;
+
     if (inherited && inherited.runtime !== runtime) {
       throw new TypeError("Route ancestry mixes route extensions");
     }
@@ -772,7 +776,7 @@ function start(
     path,
     metadata: { ...metadata, extension },
     used: new Set(),
-    runtime,
+    runtime: declared?.runtime,
     ancestors,
     next,
   });
@@ -784,7 +788,13 @@ export function declareRoute(
   path: unknown,
   value: unknown,
 ): AnyRoute {
-  return start(runtime, path as string, facts<AnyRoute>(path, value, routeMetadata));
+  const metadata = facts<AnyRoute>(path, value, routeMetadata);
+
+  if (runtime) {
+    return start(path as string, metadata, { runtime });
+  }
+
+  return start(path as string, metadata);
 }
 
 /**
@@ -838,17 +848,18 @@ export function copyRoute(
     fragments: record.url.fragments,
   };
 
-  return start(
-    extension?.runtime,
-    record.path,
-    {
-      ...record.url,
-      parent: parent as AnyRoute | undefined,
-      destination: destination as Destination<AnyRoute>,
-      config: Object.freeze(config),
-    },
-    ownRecord,
-  );
+  const metadata = {
+    ...record.url,
+    parent: parent as AnyRoute | undefined,
+    destination: destination as Destination<AnyRoute>,
+    config: Object.freeze(config),
+  };
+
+  if (extension) {
+    return start(record.path, metadata, { runtime: extension.runtime, own: ownRecord });
+  }
+
+  return start(record.path, metadata);
 }
 
 /**
