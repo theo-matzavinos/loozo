@@ -5,7 +5,7 @@ import { groupClaims, resolveModule, type Declaration, type Sources } from "./so
 import { segmentMessage } from "./localization.js";
 import { childTable, rootTable } from "./validate.js";
 import { parentTargets } from "./selectors.js";
-import { copies, typeImports, type LaunchCopies } from "./copies.js";
+import { copies, typeImports, type CopyWiring, type LaunchCopies } from "./copies.js";
 
 // A specifier preserves the page's identity when it resolves to the page's key: on Windows,
 // path.relative ignores case, so from an output directory spelled unlike the folder on disk it
@@ -103,7 +103,7 @@ export function emit(
 
   for (const declaration of declarations) {
     const own = routeFile(declaration);
-    let parent: { destination: string; route: string } | undefined;
+    let parent: CopyWiring["parent"];
     let up: string | undefined;
 
     if (declaration.parent) {
@@ -119,7 +119,7 @@ export function emit(
       up = specifier(own, destinationFile(winner));
     }
 
-    let extension: Parameters<typeof copies>[2]["launch"];
+    let extension: CopyWiring["launch"];
 
     if (launch && declaration.extension) {
       extension = {
