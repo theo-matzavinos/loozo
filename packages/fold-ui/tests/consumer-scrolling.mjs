@@ -1,7 +1,7 @@
 // Scrolling in one engine, against the consumer check's production build (consumer.mjs): Select's,
 // Combobox's, Menu's and Popover's Content and Dialog's and Sheet's bodies scroll in fold's
 // ScrollArea. Their drawn thumbs, Tab out of an open list, menu or Popover, initial focus, the
-// active option and the focused control scrolled into view without smooth scrolling, height caps
+// active option and the focused control scrolled into view, no scroll-behavior: smooth, height caps
 // and the list scroller's box, the modal page lock and the closed surfaces' display; the tables'
 // scrollers, and SearchBar's text drawn over its input. Each scenario starts from a fresh hydrated
 // page with its own viewport and motion, and any page or hydration error fails the run.
@@ -28,10 +28,16 @@ export const bodyViewport = (id) =>
 function targetState({ active, focus, surface, viewport }) {
   const root = document.querySelector(surface);
   const target = document.querySelector(active ?? focus);
-  const open = root?.matches(":popover-open") || root?.open === true;
+  const scroller = document.querySelector(viewport);
+  const open =
+    (root.matches(":popover-open") || root.open === true) && getComputedStyle(root).opacity === "1";
 
-  if (!open || !target || !root.contains(target) || target.getClientRects().length === 0) {
-    return { reached: false, inside: false };
+  if (
+    !open ||
+    !scroller.contains(target) ||
+    !target.checkVisibility({ visibilityProperty: true })
+  ) {
+    return { reached: false, inside: false, past: null };
   }
 
   let reached = document.activeElement === target;
@@ -49,7 +55,6 @@ function targetState({ active, focus, surface, viewport }) {
     }
   }
 
-  const scroller = document.querySelector(viewport);
   const outer = scroller.getBoundingClientRect();
   const top = outer.top + scroller.clientTop;
   const left = outer.left + scroller.clientLeft;
@@ -65,9 +70,17 @@ function targetState({ active, focus, surface, viewport }) {
   return { reached, inside: Object.values(past).every((distance) => distance <= 1), past };
 }
 
+/** Two animation frames: Angular renders by the next one after a change. */
+function rendered(page) {
+  return page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+}
+
 /**
  * Presses `key` and waits until its target, `active` (an option) or `focus` (a control), is reached
- * and inside `viewport`. Returns the target's state before the key.
+ * and inside `viewport`, and still is once the page has rendered. Returns the target's state before
+ * the key.
  */
 async function reveals(page, { key, ...target }) {
   const before = await page.evaluate(targetState, target);
@@ -76,15 +89,17 @@ async function reveals(page, { key, ...target }) {
   await page.keyboard.press(key);
 
   const deadline = Date.now() + 30_000;
-  let state = await page.evaluate(targetState, target);
+  let shown = 0;
 
-  while (!(state.reached && state.inside)) {
+  while (shown < 2) {
+    const state = await page.evaluate(targetState, target);
+
+    shown = state.reached && state.inside ? shown + 1 : 0;
     assert.ok(
       Date.now() < deadline,
       `${key} to ${JSON.stringify(target)}: ${JSON.stringify(state)}`,
     );
-    await page.waitForTimeout(25);
-    state = await page.evaluate(targetState, target);
+    await rendered(page);
   }
 
   return before;
@@ -172,11 +187,6 @@ async function run(browser, base, engine) {
     }
   };
 
-  // Angular renders by the next animation frame after a change.
-  const rendered = (page) =>
-    page.evaluate(
-      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-    );
   const activeId = (page) => page.evaluate(() => document.activeElement?.id);
   const isActive = (page, selector) =>
     page.evaluate((selector) => document.activeElement.matches(selector), selector);
@@ -560,12 +570,15 @@ async function run(browser, base, engine) {
     await close(page, "dialog-content");
   });
 
-  // List reveal: from the open list, each key's option starts outside the viewport, past one edge or
-  // the other, and ends as the only active option inside it.
-  const scrollsTo = async (page, options) => {
+  // List reveal: from the open list, each key's option starts past `edge` of the viewport and ends as
+  // the only active option inside it.
+  const scrollsTo = async (page, edge, options) => {
     const before = await reveals(page, options);
 
-    assert.equal(before.inside, false, `${options.active} is out of view before ${options.key}`);
+    assert.ok(
+      before.past?.[edge] > 1,
+      `${options.active} is past the ${edge} before ${options.key}`,
+    );
   };
 
   await scenario("list reveal", { width: 1280, height: 720 }, async (page) => {
@@ -578,10 +591,10 @@ async function run(browser, base, engine) {
     await intoView(page, "country-trigger", "center");
     await page.focus("#country-trigger");
     await reveals(page, { key: "ArrowDown", ...country(14) });
-    await scrollsTo(page, { key: "End", ...country(39) });
-    await scrollsTo(page, { key: "PageUp", ...country(29) });
-    await scrollsTo(page, { key: "Home", ...country(0) });
-    await scrollsTo(page, { key: "PageDown", ...country(10) });
+    await scrollsTo(page, "bottom", { key: "End", ...country(39) });
+    await scrollsTo(page, "top", { key: "PageUp", ...country(29) });
+    await scrollsTo(page, "top", { key: "Home", ...country(0) });
+    await scrollsTo(page, "bottom", { key: "PageDown", ...country(10) });
     await close(page, "country-content");
 
     const search = (index) => ({
@@ -593,9 +606,9 @@ async function run(browser, base, engine) {
     await intoView(page, "country-search-input", "center");
     await page.focus("#country-search-input");
     await reveals(page, { key: "ArrowDown", ...search(38) });
-    await scrollsTo(page, { key: "PageUp", ...search(28) });
-    await scrollsTo(page, { key: "PageUp", ...search(18) });
-    await scrollsTo(page, { key: "PageDown", ...search(28) });
+    await scrollsTo(page, "top", { key: "PageUp", ...search(28) });
+    await scrollsTo(page, "top", { key: "PageUp", ...search(18) });
+    await scrollsTo(page, "bottom", { key: "PageDown", ...search(28) });
     await close(page, "country-search-content");
   });
 
@@ -1566,8 +1579,8 @@ async function run(browser, base, engine) {
       assert.equal(await page.locator(`${surface} [data-slot=search-bar-suggestion]`).count(), 19);
       assert.equal(await scrolls(page, listViewport), true);
 
-      await scrollsTo(page, { key: "PageDown", ...row(10) });
-      await scrollsTo(page, { key: "PageUp", ...row(0) });
+      await scrollsTo(page, "bottom", { key: "PageDown", ...row(10) });
+      await scrollsTo(page, "top", { key: "PageUp", ...row(0) });
       await page.keyboard.press("Escape");
       await listShown(page, false);
     });
