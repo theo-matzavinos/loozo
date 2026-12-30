@@ -4,6 +4,7 @@
 // The model reads only the plan: the declarations it names, the current URL's raw values and
 // owners it plans, and the caller's record. It never calls a router function, Angular's URL
 // parser or encoder, or production's owner lookup, codecs, merge or composition.
+import { runInInjectionContext, TransferState } from "@angular/core";
 import { DefaultUrlSerializer, PRIMARY_OUTLET, UrlTree } from "@angular/router";
 import type { Observation } from "@tanstack/oracles";
 import fc from "fast-check";
@@ -13,9 +14,21 @@ import {
   defineRoute,
   retained,
   withFallback,
+  type AnyRoute,
+  type Destination,
   type ParamCodec,
 } from "../_core/src/index.js";
-import { createDestinationHandle } from "../_generated/src/index.js";
+import {
+  application,
+  controlledLocation,
+  controlledRouter,
+  installState,
+} from "./hydration-oracle-driver.js";
+import {
+  createDestinationHandle,
+  injectGeneratedActiveRoute,
+  record,
+} from "../_generated/src/index.js";
 import { spell } from "./create-url-oracle.js";
 
 const serializer = new DefaultUrlSerializer();
@@ -1360,6 +1373,35 @@ function alternateOf(destinations: Record<Name, object>) {
   };
 }
 
+// The direct handle lets us count URL reads. Also exercise the actual active reader
+// when the child is current, so the driver cannot supply a missing factory argument for it.
+function activeLink(destinations: Record<Name, object>, call: Call, args: unknown[]) {
+  const router = controlledRouter();
+  const url = call.state.url;
+  const parent = destinations.O as Destination<AnyRoute>;
+  const child = destinations.C as Destination<AnyRoute>;
+  installState(router, url, [
+    { config: { path: "o", ...record(parent) }, segments: 1, data: {}, title: undefined },
+    { config: { path: "c", ...record(child, parent) }, segments: 1, data: {}, title: undefined },
+  ]);
+  router.lastSuccessfulNavigation.set({ id: 1, finalUrl: router.parseUrl(url) });
+  const app = application("browser", router, controlledLocation(url), new TransferState(), false);
+
+  try {
+    const active = runInInjectionContext(app.injector, () => injectGeneratedActiveRoute());
+    const handle = active();
+    if (!handle?.is(child)) {
+      return { error: "missing active child" };
+    }
+
+    return { returned: treeOrKind(handle.link(args[0] as never)) };
+  } catch (error) {
+    return { error: classify(error) };
+  } finally {
+    app.injector.destroy();
+  }
+}
+
 /**
  * Runs the plan's calls on one handle. With `settle`, each call waits for the work it started
  * to settle and counts the rejections nobody handled; without it the run is synchronous, so a
@@ -1398,17 +1440,17 @@ export function driver(
   let state = alternate;
   let reads = 0;
   const up = plan.handle.up === null ? undefined : destinations[plan.handle.up];
-  const handle = createDestinationHandle(
-    destinations[plan.handle.own] as never,
-    up as never,
-    router as never,
-    { params: null, search: null, data: null, title: null } as never,
-    () => {
+  const handle = createDestinationHandle({
+    own: destinations[plan.handle.own] as never,
+    up: up as never,
+    router: router as never,
+    view: { params: null, search: null, data: null, title: null } as never,
+    current: () => {
       reads += 1;
 
       return (reads === 1 ? state : alternate) as never;
     },
-  ) as unknown as {
+  }) as unknown as {
     link(...args: unknown[]): unknown;
     navigate(...args: unknown[]): unknown;
   };
@@ -1501,6 +1543,18 @@ export function driver(
       for (const [index, call] of plan.calls.entries()) {
         unhandled = 0;
 
+        if (
+          plan.handle.own === "C" &&
+          call.state.record === "C" &&
+          call.method === "link" &&
+          call.misuse === "none" &&
+          (call.target.kind === "own" || call.target.kind === "up")
+        ) {
+          observe(
+            `active ${index}`,
+            activeLink(destinations, call, argumentOf(call, destinations, route).args),
+          );
+        }
         const observed = run(call);
 
         // Node reports an unhandled rejection once the microtask queue has drained.

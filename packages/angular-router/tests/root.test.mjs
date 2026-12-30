@@ -1427,7 +1427,7 @@ test("generated callbacks and handles run on route copies without a route set", 
   };
   const base = () => ({ tree: serializer.parse("/"), owners: new Set() });
   const view = { params: null, search: null, data: null, title: null };
-  const handle = createDestinationHandle(item, layout, router, view, base);
+  const handle = createDestinationHandle({ own: item, up: layout, router, view, current: base });
   const href = (tree) => serializer.serialize(tree);
 
   assert.equal(
@@ -1446,7 +1446,10 @@ test("generated callbacks and handles run on route copies without a route set", 
   );
   assert.throws(
     () =>
-      createDestinationHandle(org, undefined, router, view, base).link({ to: "..", params: {} }),
+      createDestinationHandle({ own: org, up: undefined, router, view, current: base }).link({
+        to: "..",
+        params: {},
+      }),
     /^TypeError: Unknown generated selector: \.\.$/,
   );
 
@@ -1883,9 +1886,21 @@ test("link and navigate copy an omitted retained key from the current URL inside
     },
   };
   const view = { params: null, search: null, data: null, title: null };
-  const page = createDestinationHandle(orders, undefined, router, view, () => state);
+  const page = createDestinationHandle({
+    own: orders,
+    up: undefined,
+    router,
+    view,
+    current: () => state,
+  });
   // An ancestor's handle: which handle calls doesn't matter.
-  const layout = createDestinationHandle(workspace, undefined, router, view, () => state);
+  const layout = createDestinationHandle({
+    own: workspace,
+    up: undefined,
+    router,
+    view,
+    current: () => state,
+  });
   const href = (tree) => serializer.serialize(tree);
 
   assert.equal(
@@ -1961,7 +1976,13 @@ test("link and navigate copy an omitted retained key from the current URL inside
     "retain-board",
   );
   const card = defineDestination("card", { parent: board }, "retain-board-card");
-  const boardPage = createDestinationHandle(board, undefined, router, view, () => state);
+  const boardPage = createDestinationHandle({
+    own: board,
+    up: undefined,
+    router,
+    view,
+    current: () => state,
+  });
 
   state = { tree: serializer.parse("/board?lanes=a&lanes=b&view=v"), owners: new Set([board]) };
   assert.equal(href(boardPage.link({ to: card })), "/board/card?lanes=a&lanes=b&view=v");
@@ -2002,10 +2023,16 @@ test("link and navigate copy an omitted retained key from the current URL inside
 
   // Invalid values throw before the current URL is read: nothing reaches the router.
   let reads = 0;
-  const counted = createDestinationHandle(orders, undefined, router, view, () => {
-    reads += 1;
+  const counted = createDestinationHandle({
+    own: orders,
+    up: undefined,
+    router,
+    view,
+    current: () => {
+      reads += 1;
 
-    return state;
+      return state;
+    },
   });
 
   assert.throws(() => counted.link({ search: { unknown: 1 } }), TypeError);
@@ -2610,9 +2637,9 @@ test("handles close branches by metadata and take params only in a named outlet"
     "chat",
   );
   const settings = defineDestination("settings", { parent: chat }, "settings");
-  const own = createDestinationHandle(chat, undefined, router, view, base);
-  const nested = createDestinationHandle(settings, chat, router, view, base);
-  const shell = createDestinationHandle(list, products, router, view, base);
+  const own = createDestinationHandle({ own: chat, up: undefined, router, view, current: base });
+  const nested = createDestinationHandle({ own: settings, up: chat, router, view, current: base });
+  const shell = createDestinationHandle({ own: list, up: products, router, view, current: base });
   const href = (tree) => serializer.serialize(tree);
 
   assert.equal(href(own.link({ close: true })), "/products/(list//detail:item/3)?sort=price");
@@ -2711,7 +2738,7 @@ test("handle writes reject a zero-segment group before navigating and take [] in
     { outlet: "chat", params: { rest: stringParam } },
     "files",
   );
-  const shell = createDestinationHandle(list, products, router, view, base);
+  const shell = createDestinationHandle({ own: list, up: products, router, view, current: base });
   const empty = { params: { rest: [] } };
 
   // Own and destination-targeted forms, link and navigate: a synchronous TypeError, and
@@ -2728,7 +2755,7 @@ test("handle writes reject a zero-segment group before navigating and take [] in
       /^TypeError: A destination in outlet detail needs at least one path segment: nestedRest$/,
     ],
   ]) {
-    const own = createDestinationHandle(destination, up, router, view, base);
+    const own = createDestinationHandle({ own: destination, up, router, view, current: base });
 
     for (const [form, call] of [
       ["own link", () => own.link(empty)],
@@ -2747,7 +2774,7 @@ test("handle writes reject a zero-segment group before navigating and take [] in
     [panelRest, panel, "/products/(list//detail:panel)?sort=price"],
     [files, undefined, "/products/list(chat:files)?sort=price"],
   ]) {
-    const own = createDestinationHandle(destination, up, router, view, base);
+    const own = createDestinationHandle({ own: destination, up, router, view, current: base });
 
     assert.equal(serializer.serialize(own.link(empty)), expected);
     assert.equal(serializer.serialize(shell.link({ to: destination, ...empty })), expected);

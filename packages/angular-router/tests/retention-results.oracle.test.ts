@@ -2,7 +2,7 @@
  * The retention results law: what a handle's `link` and `navigate` return, send and throw, and
  * when: Angular's own promise, the caller's options as given, and each failure before or after
  * the one read of the current URL. It owns the handle's `resolve`, `composed`, `link` and
- * `navigate`, and `_core/src/url.ts#createUrl` and `withSearch`.
+ * `navigate`, the active reader’s handle construction, and `_core/src/url.ts#createUrl` and `withSearch`.
  *
  * The grammar, model and driver are `retention-oracle.ts`'s; the constructed histories, which
  * every retention law runs, and the opening account of what retention promises and how the
@@ -77,6 +77,7 @@ oracleProperty({
     limits,
   },
   owns: [
+    "_generated/src/active.ts#createEntry",
     "_generated/src/index.ts#resolve",
     "_generated/src/index.ts#composed",
     "_generated/src/index.ts#link",
@@ -94,6 +95,30 @@ oracleProperty({
     eachCall(trace, expected, "retention results", (observed, owed, at) => {
       const index = Number(at.slice(5));
       const call = plan.calls[index];
+      const checkpoint = `active ${index}`;
+      const observations = trace.filter((entry) => entry.checkpoint === checkpoint);
+      const expectedActive =
+        call.method === "link" &&
+        call.misuse === "none" &&
+        plan.handle.own === "C" &&
+        call.state.record === "C" &&
+        (call.target.kind === "own" || call.target.kind === "up");
+      if (observations.length !== Number(expectedActive)) {
+        return violation(
+          checkpoint,
+          `expected ${Number(expectedActive)} active results, got ${observations.length}`,
+          "retention results",
+        );
+      }
+      if (expectedActive) {
+        const mismatch = differs(
+          checkpoint,
+          "retention results",
+          observations[0].value,
+          "throws" in owed ? { error: owed.throws } : { returned: owed.tree },
+        );
+        if (mismatch) return mismatch;
+      }
 
       if (observed.unhandled !== 0) {
         return violation(
@@ -174,6 +199,27 @@ oracleProperty({
       );
     }),
   calibrations: [
+    {
+      name: "the active child's own link is missing",
+      law: "retention results",
+      history: {
+        constructed: "the active child links to itself and its parent with retained search",
+      },
+      corrupt: (trace) => trace.filter((entry) => entry.checkpoint !== "active 0"),
+    },
+    {
+      name: "the active child returns its own link for the parent",
+      law: "retention results",
+      history: {
+        constructed: "the active child links to itself and its parent with retained search",
+      },
+      corrupt: (trace) => {
+        const own = trace.find((entry) => entry.checkpoint === "active 0");
+        return trace.map((entry) =>
+          entry.checkpoint === "active 1" ? { ...entry, value: own?.value } : entry,
+        );
+      },
+    },
     namedCalibration(
       "state missing from a refusal that still names info",
       0,

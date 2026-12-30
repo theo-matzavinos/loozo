@@ -403,7 +403,7 @@ export function injectGeneratedRoute<
     },
     caller ?? undefined,
   );
-  const handle = createDestinationHandle(own, up, router, view, current);
+  const handle = createDestinationHandle({ own, up, router, view, current });
   const slot = routeMetadata(route).extension;
 
   if (slot?.declared) {
@@ -445,13 +445,19 @@ interface Opened {
 export function createDestinationHandle<
   Target extends AnyRoute,
   Parent extends Destination<AnyRoute>,
->(
-  own: Destination<AnyRoute>,
-  up: Parent | undefined,
-  router: Router,
-  view: RouteView,
-  current: () => NavigationState,
-): Handle<Target, Parent> {
+>({
+  own,
+  up,
+  router,
+  view,
+  current,
+}: {
+  own: Destination<AnyRoute>;
+  up: Parent | undefined;
+  router: Router;
+  view: RouteView;
+  current: () => NavigationState;
+}): Handle<Target, Parent> {
   // Splits the one target record into the destination with its URL values, or the branch it
   // closes, and behavior options. Validates everything, the URL values through createUrl,
   // without reading the router.
