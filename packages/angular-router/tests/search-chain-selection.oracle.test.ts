@@ -46,9 +46,11 @@
  * these pages. Stored text beyond this world's tokens is the stored-text oracles'.
  */
 import { oracleProperty, type Observation } from "@tanstack/oracles";
-import { driver } from "./search-chain-oracle-driver.js";
+import fc from "fast-check";
+import { abortDuringRead, driver } from "./search-chain-oracle-driver.js";
 import {
   checkSteps,
+  checkpointOf,
   expectHistory,
   historyArbitrary,
   planNavigation as navigation,
@@ -278,6 +280,50 @@ oracleProperty({
       law,
       history: { constructed: "a param change inside the owners" },
       corrupt: (trace) => withStep(trace, "gate", (value) => ({ ...value, ops: ["read density"] })),
+    },
+  ],
+});
+
+const cancellation = "abort during read";
+const aborted = "the storage read aborts navigation";
+
+// A read of "other" aborts the visit to /else, then returns "saved". The gate must
+// finish without throwing even though Angular no longer has a current navigation.
+oracleProperty({
+  id: "remembered search cancellation during a read",
+  law: {
+    statement:
+      "For every valid stored scalar returned after the read synchronously aborts navigation, the restore gate completes without an additional error.",
+    authority: "Theophilos Matzavinos's decision on PR #475, 2026-12-31.",
+    limits:
+      "One missing string key. The controlled router clears the current navigation during the read. No assertion about a redirect after cancellation.",
+  },
+  owns: ["_generated/src/restore.ts"],
+  histories: {
+    arbitrary: fc.string(),
+    runs: 10,
+    fixedSeeds: [1],
+    states: [aborted],
+    constructed: [{ name: "saved text after abort", enters: [aborted], build: () => "saved" }],
+  },
+  resolve: (text: string) => encodeURIComponent(text),
+  model: (): Step[] => [
+    { checkpoint: checkpointOf(0, 0, "gate"), kind: "gate", value: { read: "other" } },
+  ],
+  reached: (_text: string, trace: ReadonlyArray<Observation>) =>
+    trace.some((item) => item.checkpoint === checkpointOf(0, 0, "gate")) ? [aborted] : [],
+  driver: abortDuringRead,
+  check: (_text: string, trace: ReadonlyArray<Observation>, expected: Step[]) =>
+    checkSteps(trace, expected, kinds, cancellation),
+  calibrations: [
+    {
+      name: "the gate throws after the read cancels navigation",
+      law: cancellation,
+      history: { constructed: "saved text after abort" },
+      corrupt: (trace) =>
+        trace.map((item) =>
+          item.checkpoint === "completed" ? { ...item, value: "threw TypeError" } : item,
+        ),
     },
   ],
 });

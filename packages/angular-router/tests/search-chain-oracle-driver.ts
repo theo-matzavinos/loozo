@@ -262,6 +262,14 @@ function initialState(): ControlledRouter["routerState"] {
   return stateFor("", []);
 }
 
+function restoreEntry(snapshot: Snapshot) {
+  const resolvers = (snapshot.routeConfig?.resolve ?? {}) as Record<
+    PropertyKey,
+    (snapshot: Snapshot, state: object) => unknown
+  >;
+  return resolvers[Reflect.ownKeys(resolvers)[0]];
+}
+
 function describeView(view: unknown): ViewDescription {
   if (view === undefined) {
     return null;
@@ -522,11 +530,7 @@ async function runHistory(
     let threw: { readonly error: unknown } | undefined;
 
     while (snapshot !== undefined && threw === undefined) {
-      const resolvers = (snapshot.routeConfig?.resolve ?? {}) as Record<
-        PropertyKey,
-        (snapshot: Snapshot, state: object) => unknown
-      >;
-      const entry = resolvers[Reflect.ownKeys(resolvers)[0]];
+      const entry = restoreEntry(snapshot);
       const current = snapshot;
       const outcome = subject.attempt(() =>
         runInInjectionContext(injector, () => entry(current, { url, root: target.snapshot.root })),
@@ -1260,3 +1264,46 @@ function pageOf(url: string): Page {
 
 /** The judged driver: production throws are observations, harness faults are crashes. */
 export const driver = judged(driveHistory, [angularDevMode]);
+
+// Angular clears currentNavigation before a synchronous abort returns. Observe the gate
+// itself because Angular has already cancelled and discards the resolver's result.
+export const abortDuringRead = judged<string>(
+  (text, observe, subject) => {
+    const url = "/else";
+    const { snapshot } = stateFor(url, declarePages(subject, new Map()).other);
+    const page = snapshot.root.children[0];
+    const entry = restoreEntry(page);
+    const currentNavigation = signal<ControlledNavigation | null>({ id: 1, extras: { state: {} } });
+    const events = new Subject<Event>();
+    const router = {
+      events,
+      currentNavigation,
+      routerState: initialState(),
+      parseUrl: (value: string) => serializer.parse(value),
+    };
+    const read = subject.fixture((id: string) => {
+      events.next(new NavigationCancel(1, url, "abort", NavigationCancellationCode.Aborted));
+      currentNavigation.set(null);
+      observe(checkpointOf(0, 0, "gate"), { read: id });
+      return text;
+    });
+    const injector = subject.call(() =>
+      createEnvironmentInjector(
+        [
+          { provide: Router, useValue: router },
+          ErrorHandler,
+          provideSearchStorage(() => ({ read, write() {}, forget() {} })),
+        ],
+        Injector.NULL as EnvironmentInjector,
+      ),
+    );
+
+    try {
+      events.next(new NavigationStart(1, url));
+      subject.call(() => runInInjectionContext(injector, () => entry(page, snapshot)));
+    } finally {
+      injector.destroy();
+    }
+  },
+  [angularDevMode],
+);
