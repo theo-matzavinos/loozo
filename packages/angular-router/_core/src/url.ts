@@ -146,7 +146,7 @@ export function createUrl(target: unknown, values: unknown): `/${string}` {
 }
 
 /**
- * `url`, which `createUrl` made for `target`, with `extra`'s search values added, each
+ * `url`, made with the supplied search codecs, with `extra`'s search values added, each
  * stringified as `createUrl` does and placed where `createUrl` would put it, so the caller's
  * values are neither read nor stringified again.
  *
@@ -156,11 +156,10 @@ export function createUrl(target: unknown, values: unknown): `/${string}` {
  * @internal
  */
 export function withSearch(
-  target: unknown,
+  search: UrlMetadata["search"],
   url: `/${string}`,
   extra: Readonly<Record<string, unknown>>,
 ): `/${string}` {
-  const { url: metadata } = urlOf(target);
   // Path, query and fragment text are encoded, so `?` and `#` only ever delimit them.
   const hash = url.indexOf("#");
   const fragment = hash === -1 ? "" : url.slice(hash);
@@ -199,7 +198,7 @@ export function withSearch(
       continue;
     }
 
-    const codec = metadata.search[key];
+    const codec = search[key];
     const value = extra[key];
 
     for (const element of isArrayCodec(codec) ? (value as readonly unknown[]) : [value]) {

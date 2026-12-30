@@ -8,9 +8,10 @@
  *
  * ```ts
  * // `h` declares 9, 10, "a b" (an array) and workspace, and the fragment f:
- * withSearch(h, "/h?10=7&workspace=acme#f", { "9": 50, "a b": ["", "%41"] })
+ * const search = destinationRecord(h).url.search;
+ * withSearch(search, "/h?10=7&workspace=acme#f", { "9": 50, "a b": ["", "%41"] })
  * // → "/h?10=7&9=50&a%20b=&a%20b=%2541&workspace=acme#f"
- * withSearch(h, "/h#f", {}) // → "/h#f": no pairs, so no `?`
+ * withSearch(search, "/h#f", {}) // → "/h#f": no pairs, so no `?`
  * ```
  *
  * The law: for every destination and every split of its keys into the caller's, the additions
@@ -40,7 +41,13 @@
 import "@angular/compiler";
 import { differs, oracleProperty, pass, violation, type Observation } from "@tanstack/oracles";
 import fc from "fast-check";
-import { arrayParam, createUrl, defineDestination, withSearch } from "../_core/src/index.js";
+import {
+  arrayParam,
+  createUrl,
+  defineDestination,
+  destinationRecord,
+  withSearch,
+} from "../_core/src/index.js";
 import { spell } from "./create-url-oracle.js";
 import { callerPools, codecOf, names, stringified, type Stringified } from "./retention-oracle.js";
 
@@ -228,7 +235,7 @@ function mergeDriver(plan: MergePlan, observe: (checkpoint: string, value: unkno
   let merged: MergeObservation["merged"];
 
   try {
-    merged = withSearch(destination, caller, additions);
+    merged = withSearch(destinationRecord(destination).url.search, caller, additions);
   } catch (error) {
     if (!(error instanceof RangeError)) {
       throw error;
