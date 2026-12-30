@@ -394,15 +394,15 @@ export function injectGeneratedRoute<
   const router = inject(Router);
   const destroy = inject(DestroyRef);
   const current = injectNavigationState();
-  const view = observeRecord(
-    own,
+  const view = observeRecord({
+    destination: own,
     activated,
     router,
-    (release) => {
+    teardown(release) {
       destroy.onDestroy(release);
     },
-    caller ?? undefined,
-  );
+    caller: caller ?? undefined,
+  });
   const handle = createDestinationHandle(own, up, router, view, current);
   const slot = routeMetadata(route).extension;
 

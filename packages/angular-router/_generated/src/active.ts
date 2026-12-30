@@ -259,8 +259,13 @@ export function injectGeneratedActiveRoute<Types extends RouteTypeMap>(): Signal
     destination: Destination<AnyRoute>,
     releases: (() => void)[],
   ): RouteView {
-    return observeRecord(destination, activated, router, (release) => {
-      releases.push(release);
+    return observeRecord({
+      destination,
+      activated,
+      router,
+      teardown(release) {
+        releases.push(release);
+      },
     });
   }
 

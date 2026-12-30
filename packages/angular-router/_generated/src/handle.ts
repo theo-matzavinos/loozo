@@ -99,19 +99,25 @@ function recordChanges(record: ActivatedRoute): Observable<unknown> {
  * records alone. Whoever calls this owns the lifetime: `teardown` receives the function that
  * stops following the route, after which the signals keep their last values.
  *
- * @param activated - The record to read, which carries `destination`.
- * @param caller - For a page handle created below its route: the ActivatedRoute of the
- * handle's creator. Each emission then finds the record again from the caller and follows a
- * different one, as when a reuse strategy reattaches the caller under a new record of the
- * route; no match keeps the last. Omitted, or equal to `activated`, the record is fixed.
+ * The record to read is `activated`. When a page creates a handle below its route,
+ * `caller` is the page's ActivatedRoute. Each emission finds the record again from
+ * the caller, so the handle follows a new ancestor after reattachment. If no record
+ * matches, the handle keeps the last one. Omitting `caller` or passing `activated`
+ * as the caller fixes the handle to that record.
  */
-export function observeRecord(
-  destination: Destination<AnyRoute>,
-  activated: ActivatedRoute,
-  router: Router,
-  teardown: (release: () => void) => void,
-  caller?: ActivatedRoute,
-): RouteView {
+export function observeRecord({
+  destination,
+  activated,
+  router,
+  teardown,
+  caller,
+}: {
+  destination: Destination<AnyRoute>;
+  activated: ActivatedRoute;
+  router: Router;
+  teardown: (release: () => void) => void;
+  caller?: ActivatedRoute | undefined;
+}): RouteView {
   assertIdentity(activated.snapshot, destination);
 
   const snapshot = signal<ActivatedRouteSnapshot>(activated.snapshot);
