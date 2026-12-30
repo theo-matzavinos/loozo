@@ -117,7 +117,9 @@ oracleProperty({
           observations[0].value,
           "throws" in owed ? { error: owed.throws } : { returned: owed.tree },
         );
-        if (mismatch) return mismatch;
+        if (mismatch) {
+          return mismatch;
+        }
       }
 
       if (observed.unhandled !== 0) {

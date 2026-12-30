@@ -6,6 +6,7 @@
 // parser or encoder, or production's owner lookup, codecs, merge or composition.
 import { runInInjectionContext, TransferState } from "@angular/core";
 import { DefaultUrlSerializer, PRIMARY_OUTLET, UrlTree } from "@angular/router";
+import type { AnyRoute, Destination } from "@loozo/angular-router/_core";
 import type { Observation } from "@tanstack/oracles";
 import fc from "fast-check";
 import {
@@ -14,8 +15,6 @@ import {
   defineRoute,
   retained,
   withFallback,
-  type AnyRoute,
-  type Destination,
   type ParamCodec,
 } from "../_core/src/index.js";
 import {
