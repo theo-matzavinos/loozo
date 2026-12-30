@@ -22,9 +22,9 @@ import {
   type UrlTree,
 } from "@angular/router";
 import {
-  createUrl,
   destinationRecord,
   routeMetadata,
+  serializeUrl,
   withSearch,
   type AnyRoute,
   type Branch,
@@ -453,7 +453,7 @@ export function createDestinationHandle<
   current: () => NavigationState,
 ): Handle<Target, Parent> {
   // Splits the one target record into the destination with its URL values, or the branch it
-  // closes, and behavior options. Validates everything, the URL values through createUrl,
+  // closes, and behavior options. Validates everything, the URL values through serializeUrl,
   // without reading the router.
   function resolve(args: readonly unknown[]): {
     target: Opened | { readonly close: Branch };
@@ -503,12 +503,13 @@ export function createDestinationHandle<
 
       target = up;
     } else if (to !== undefined) {
-      destinationRecord(to);
       target = to as Destination<AnyRoute>;
     }
 
+    const { id, url: metadata } = destinationRecord(target);
+
     if (!close) {
-      const url = createUrl(target, values as unknown as UrlValues<AnyRoute>);
+      const url = serializeUrl(metadata, id, values);
 
       return { target: { destination: target, values, url }, options };
     }
@@ -517,13 +518,11 @@ export function createDestinationHandle<
       throw new TypeError("close takes no URL values");
     }
 
-    const { id, url } = destinationRecord(target);
-
-    if (!url.branch) {
+    if (!metadata.branch) {
       throw new TypeError(`close needs a destination in a named outlet: ${id}`);
     }
 
-    return { target: { close: url.branch }, options };
+    return { target: { close: metadata.branch }, options };
   }
 
   // Reads the current URL and its owners once: retention and composition share that read.
@@ -537,7 +536,7 @@ export function createDestinationHandle<
       const retained = retainedSearch(target.destination, target.values, state);
       let url: `/${string}` = target.url;
 
-      // The caller's values were read and stringified once, by createUrl; only copies are added.
+      // The caller's values were read and stringified once, by serializeUrl; only copies are added.
       if (retained) {
         url = withSearch(target.destination, url, retained);
       }
