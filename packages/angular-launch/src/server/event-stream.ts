@@ -89,15 +89,15 @@ export function failureFrame(reply: Reply): string {
  *
  * @param start - The started stream.
  * @param outcome - The whole call's reply, from `runProcedure`.
- * @param cancel - Aborted when the body is cancelled.
- * @param signal - The call's signal: it follows `cancel` and the request's signal.
+ * @param cancellation - Connects body cancellation to the call.
+ * @param cancellation.cancel - Aborted when the body is cancelled.
+ * @param cancellation.signal - Follows both `cancel` and the request's signal.
  * @returns The response body.
  */
 export function eventStream(
   start: StreamStart,
   outcome: Promise<Reply>,
-  cancel: AbortController,
-  signal: AbortSignal,
+  { cancel, signal }: { cancel: AbortController; signal: AbortSignal },
 ): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   let closed = false;
