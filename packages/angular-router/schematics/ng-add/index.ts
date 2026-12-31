@@ -59,14 +59,20 @@ export default function ngAdd({ project: name }: NgAddOptions): Rule {
       await validate(owner, name, () => {
         checkTargetKeys(owner, tree);
 
-        const selection = selectProject(owner, workspace, name, {
-          application: [stockBuilders.application, owner.builders.application],
-          serve: [stockBuilders.serve, owner.builders.serve],
+        const selection = selectProject(owner, {
+          workspace,
+          name,
+          accepted: {
+            application: [stockBuilders.application, owner.builders.application],
+            serve: [stockBuilders.serve, owner.builders.serve],
+          },
         });
         const isDefaultTsconfig = selection.build.options?.["tsconfig"] === undefined;
-        const layout = resolveLayout(owner, tree, selection, (appTsconfig) =>
-          posix.join(posix.dirname(appTsconfig), "tsconfig.routes.json"),
-        );
+        const layout = resolveLayout(owner, tree, {
+          selection,
+          defaultTsconfig: (appTsconfig) =>
+            posix.join(posix.dirname(appTsconfig), "tsconfig.routes.json"),
+        });
         let routesTsconfig: object | undefined;
 
         // The default generation tsconfig is a file setup creates; a named one is the app's own.
@@ -81,7 +87,7 @@ export default function ngAdd({ project: name }: NgAddOptions): Rule {
 
         // Only the include edit reaches other projects; a run that doesn't need it can't.
         if (include) {
-          checkSharedAppTsconfig(owner, workspace, name, layout);
+          checkSharedAppTsconfig(owner, workspace, { name, layout });
         }
 
         return {
@@ -114,7 +120,7 @@ export default function ngAdd({ project: name }: NgAddOptions): Rule {
       addIgnoreLine(tree);
     }
 
-    context.logger.info(nextSteps(name, layout, explicit, selection.build.defaultConfiguration));
+    context.logger.info(nextSteps(selection, layout, explicit));
   };
 }
 
@@ -189,10 +195,9 @@ function missingRoutesTsconfig(tree: Tree, layout: Layout): object | undefined {
 }
 
 function nextSteps(
-  name: string,
+  { name, build: { defaultConfiguration } }: Selection,
   layout: Layout,
   explicit: boolean,
-  defaultConfiguration: string | undefined,
 ): string {
   const { scanRoot } = layout;
   // ci sits over the options alone, so CI names the default configuration ng build uses too.
