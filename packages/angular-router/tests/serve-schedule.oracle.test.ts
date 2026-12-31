@@ -1,6 +1,6 @@
 /**
  * This oracle owns when `ng serve`'s regeneration passes start, checked on the start instants,
- * compiler state reuse, failure logs, cancellations and teardown of the serve builder run through Architect. It owns the
+ * stop checks, compiler state reuse, failure logs, cancellations and teardown of the serve builder run through Architect. It owns the
  * pass scheduling in `src/builders/serve.ts`: `startPass`, `passEnded`, `edited`, `schedule`,
  * `settle` and `stop`, and the effect of a regular stylesheet in `changed` on a queued pass.
  *
@@ -18,6 +18,7 @@
  * up, it could read the first half of a save whose own event arrived 10 ms earlier, log TS1005
  * and only recover on the next pass.
  *
+ * Even an ordinary save needs a callable stop check so the generator can publish its edits.
  * Every pass receives the same compiler state within one serve session. Clearing its contents
  * after a failure still lets the next pass start fresh.
  *
@@ -40,7 +41,7 @@
  * current pass has finished and the latest accepted change has been quiet for 150 ms, whichever
  * is later, with no fresh wait after the generator frees up).
  * On 31 December 2026, Theophilos Matzavinos also required all passes in one serve session
- * to receive the same compiler state.
+ * to receive the same compiler state and each pass to receive a callable stop check.
  *
  * How the oracle knows: the model steps an ideal clock through the plan's instants (each config
  * check, the end of the latest signal's quiet period, each pass's end and each action) and starts
@@ -50,6 +51,7 @@
  * write, emits an event for `a/route.ts` for an echo, and returns each pass after the plan's
  * duration. The generator stand-in captures the compiler state at each pass start. After teardown
  * the driver checks that the first pass received state and every later pass received that object.
+ * It records any pass missing a callable stop check, even when no stop interrupts the pass.
  * Each success writes `a/route.ts`. A regular stylesheet can be skipped only while
  * idle after a success. The driver observes every start
  * instant, every logged error, which passes saw the stop, the dev server's start and stop, the
@@ -632,7 +634,7 @@ async function drive(
 
         const ending = nextEnd!;
 
-        if (ending.isStopped?.()) {
+        if (typeof ending.isStopped === "function" && ending.isStopped()) {
           cancelled.push(ending.index);
         }
 
@@ -701,6 +703,12 @@ async function drive(
       "shared compiler state",
       first !== undefined && scenario.passes.every((pass) => pass.compilerState === first),
     );
+    observe(
+      "passes without a stop check",
+      scenario.passes
+        .filter((pass) => typeof pass.isStopped !== "function")
+        .map((pass) => pass.index),
+    );
     observe("errors", scenario.errors);
     observe("cancelled", cancelled);
     observe(
@@ -753,6 +761,13 @@ function check(_plan: Plan, trace: readonly Observation[], expected: Expected) {
       valueAt(trace, "shared compiler state"),
       true,
       "the same compiler state throughout the serve session",
+    ) ??
+    differs(
+      "passes without a stop check",
+      law,
+      valueAt(trace, "passes without a stop check"),
+      [],
+      "a callable stop check on every pass",
     ) ??
     differs(
       "cancelled",
@@ -828,9 +843,9 @@ oracleProperty({
   id: "serve passes start at the first allowed instant",
   law: {
     statement:
-      "For every ordered history of accepted signals (watcher edits and config check reports), echoes, skipped marked writes, pass completions, failures and stops, a later pass starts at the first instant when serve isn't stopped, no pass runs, a signal arrived since the last pass started and the latest signal or echo of the latest pass's write is at least 150 ms old, and at no other instant, one at a time. Every pass receives the same compiler state within a serve session. A failed later pass logs its error once and serving continues; a failed initial pass logs its error, emits { success: false }, completes and never serves; a stop cancels the running pass, starts nothing more and closes the watcher, the config check and the dev server, and its teardown ends once the cancelled pass has returned.",
+      "For every ordered history of accepted signals (watcher edits and config check reports), echoes, skipped marked writes, pass completions, failures and stops, a later pass starts at the first instant when serve isn't stopped, no pass runs, a signal arrived since the last pass started and the latest signal or echo of the latest pass's write is at least 150 ms old, and at no other instant, one at a time. Every pass receives a callable stop check and the same compiler state within a serve session. A failed later pass logs its error once and serving continues; a failed initial pass logs its error, emits { success: false }, completes and never serves; a stop cancels the running pass, starts nothing more and closes the watcher, the config check and the dev server, and its teardown ends once the cancelled pass has returned.",
     authority:
-      "SPEC §13 items 2–9; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 16 December 2026: one follow-up starts when the current pass has finished and the latest accepted change has been quiet for 150 ms, whichever is later, with no fresh wait once the generator is free. On 31 December 2026, Theophilos Matzavinos required the same compiler state across passes in one serve session.",
+      "SPEC §13 items 2–9; decision by Theophilos Matzavinos (GitHub theo-matzavinos), 16 December 2026: one follow-up starts when the current pass has finished and the latest accepted change has been quiet for 150 ms, whichever is later, with no fresh wait once the generator is free. On 31 December 2026, Theophilos Matzavinos required a callable stop check on every pass and the same compiler state across passes in one serve session.",
     limits:
       "Real watcher delivery and native timing (serve-echoes.test.mjs); Architect validation, locale tables and startup races (serve.test.mjs); a pass failing after a stop, which the driver returns successfully; a config check and a quiet period ending at one instant, which the grammar excludes; other event filtering (serve-events.oracle.test.ts); Launch's own scheduler and lock retry (Launch serve.test.mjs).",
   },
@@ -1044,6 +1059,12 @@ oracleProperty({
   driver: inWorkspace(drive),
   check,
   calibrations: [
+    {
+      name: "an edit pass missing its stop check",
+      law,
+      history: { constructed: "a newer save while a queued pass waits" },
+      corrupt: (trace) => replace(trace, "passes without a stop check", [1]),
+    },
     {
       name: "a later pass receiving fresh compiler state",
       law,
