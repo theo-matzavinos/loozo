@@ -142,18 +142,18 @@ export async function handleChannelUpgrade(
     // Stages and `request.signal` follow the call: the request until accept, then the socket.
     const scope = createRequestScope(application, new Request(request, { signal: socket.signal }));
     const started = Promise.withResolvers<StreamStart>();
-    const outcome = runProcedure(
-      url.pathname,
+    const outcome = runProcedure({
+      path: url.pathname,
       envelope,
       scope,
       application,
-      scope.request,
-      "socket",
-      socket.signal,
+      request: scope.request,
+      mode: "socket",
+      signal: socket.signal,
       effects,
-      started.resolve,
-      socket.inbox,
-      (continuation) => {
+      start: started.resolve,
+      inbox: socket.inbox,
+      track: (continuation) => {
         continuations.push(continuation);
         running += 1;
 
@@ -163,7 +163,7 @@ export async function handleChannelUpgrade(
 
         void continuation.then(ended, ended);
       },
-    );
+    });
 
     holdCall(waitUntil, callSettlement(outcome, continuations));
 

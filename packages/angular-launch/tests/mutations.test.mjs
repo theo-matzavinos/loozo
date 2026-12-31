@@ -58,7 +58,14 @@ async function reply(namespaces, name = "write") {
   const app = bind(namespaces);
   const scope = createRequestScope(app, new Request("http://test/document"));
 
-  return runProcedure(`/_rpc/${id}/${name}`, { input: null }, scope, app, scope.request, "http");
+  return runProcedure({
+    path: `/_rpc/${id}/${name}`,
+    envelope: { input: null },
+    scope,
+    application: app,
+    request: scope.request,
+    mode: "http",
+  });
 }
 
 async function httpReply(namespaces) {
@@ -123,7 +130,13 @@ test("declared factories are synchronous throwables; async schema output crosses
   const scope = createRequestScope(app, new Request("http://test/document"));
 
   assert.deepEqual(
-    await duplicate.runProcedure(path, { input: null }, scope, app, scope.request),
+    await duplicate.runProcedure({
+      path,
+      envelope: { input: null },
+      scope,
+      application: app,
+      request: scope.request,
+    }),
     expected,
   );
   assert.equal(validations, 3);
@@ -520,8 +533,16 @@ test("native SSR denies admitted mutations before middleware/schema/handler/writ
         },
       );
       assert.equal(
-        (await runProcedure(path, { input: "input" }, scope, binding, scope.request, "rendering"))
-          .status,
+        (
+          await runProcedure({
+            path,
+            envelope: { input: "input" },
+            scope,
+            application: binding,
+            request: scope.request,
+            mode: "rendering",
+          })
+        ).status,
         403,
       );
 

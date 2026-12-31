@@ -142,7 +142,13 @@ function procedures(runtime, build, ...use) {
   const app = application(runtime, build, ...use);
   return (name, signal) => {
     const scope = createRequestScope(app, new Request("https://example.test/todos", { signal }));
-    return runProcedure("/_rpc/todos/" + name, { input: null }, scope, app, scope.request);
+    return runProcedure({
+      path: "/_rpc/todos/" + name,
+      envelope: { input: null },
+      scope,
+      application: app,
+      request: scope.request,
+    });
   };
 }
 

@@ -353,16 +353,16 @@ export async function callProcedure<
   const application: ApplicationBinding = { id: "launch-call-procedure", namespaces };
   const scope = createRequestScope(application, request);
   const effects = createResponseEffects();
-  let reply: Reply = await runProcedure(
+  let reply: Reply = await runProcedure({
     path,
-    { input },
+    envelope: { input },
     scope,
     application,
-    scope.request,
+    request: scope.request,
     mode,
-    scope.request.signal,
+    signal: scope.request.signal,
     effects,
-  );
+  });
 
   effects.commit();
 

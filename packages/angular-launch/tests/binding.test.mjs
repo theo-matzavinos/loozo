@@ -324,7 +324,13 @@ function provenanceFixture(failing = {}) {
 }
 
 function procedureCall(application, scope, procedure) {
-  return runProcedure(`/_rpc/${procedure}`, { input: null }, scope, application, scope.request);
+  return runProcedure({
+    path: `/_rpc/${procedure}`,
+    envelope: { input: null },
+    scope,
+    application,
+    request: scope.request,
+  });
 }
 
 test("a failing stage is reported with its own route, sync or async, at the root, in between or last", async () => {
@@ -867,7 +873,15 @@ test("scope matches native request and generated application across Angular sani
     }
 
     assert.equal(
-      (await runProcedure(path, { input: null }, other, app, other.request)).status,
+      (
+        await runProcedure({
+          path,
+          envelope: { input: null },
+          scope: other,
+          application: app,
+          request: other.request,
+        })
+      ).status,
       500,
     );
   } finally {
@@ -1047,7 +1061,13 @@ test("createRequestScope clones: the original's body stays readable and its sign
     signal: controller.signal,
   });
   const scope = createRequestScope(app, request);
-  const staged = await runProcedure(path, { input: null }, scope, app, scope.request);
+  const staged = await runProcedure({
+    path,
+    envelope: { input: null },
+    scope,
+    application: app,
+    request: scope.request,
+  });
 
   assert.equal(request.bodyUsed, false);
   assert.equal(scope.request.bodyUsed, false);
