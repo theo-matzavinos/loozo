@@ -90,20 +90,29 @@ export function failureRejection(
  *
  * @param url - The procedure's `/_rpc/<namespace>/<procedure>` path.
  * @param input - The caller's input, or `null`.
- * @param declared - The procedure's declared error metadata.
- * @param own - Associates a converted error with its procedure for `isError`.
- * @param options - The call options.
- * @param opened - Called once the response turned out to be the stream's events.
- * @param translate - Puts a redirect's listed words in this build's language.
+ * @param call - The stream options and callbacks for this procedure.
+ * @param call.declared - The procedure's declared error metadata.
+ * @param call.own - Associates a converted error with its procedure for `isError`.
+ * @param call.options - The call options.
+ * @param call.opened - Called once the response turned out to be the stream's events.
+ * @param call.translate - Puts a redirect's listed words in this build's language.
  */
 export async function* openStream(
   url: string,
   input: unknown,
-  declared: readonly ErrorMetadata[],
-  own: (error: RpcError<string, unknown>) => RpcError<string, unknown>,
-  { signal }: StreamCallOptions,
-  opened: () => void = () => undefined,
-  translate?: TranslateRedirect,
+  {
+    declared,
+    own,
+    options: { signal },
+    opened = () => undefined,
+    translate,
+  }: {
+    declared: readonly ErrorMetadata[];
+    own: (error: RpcError<string, unknown>) => RpcError<string, unknown>;
+    options: StreamCallOptions;
+    opened?: (() => void) | undefined;
+    translate?: TranslateRedirect | undefined;
+  },
 ): AsyncGenerator<unknown, void, undefined> {
   if (signal?.aborted) {
     throw new DOMException("RPC stream aborted", "AbortError");

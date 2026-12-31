@@ -64,21 +64,31 @@ const sendQueueLength = 1024 * 1024;
  * they're read are kept; the server sends no more than its window.
  *
  * @param path - The procedure's `/_rpc/<namespace>/<procedure>?input=…` path.
- * @param declared - The procedure's declared error metadata.
- * @param own - Associates a converted error with its procedure for `isError`.
- * @param options - The call options.
- * @param opened - Called once the socket opens.
- * @param refused - Fails the channel at once with this error, without a connection.
- * @param translate - Puts a redirect's listed words in this build's language.
+ * @param call - The channel options and callbacks for this procedure.
+ * @param call.declared - The procedure's declared error metadata.
+ * @param call.own - Associates a converted error with its procedure for `isError`.
+ * @param call.options - The call options.
+ * @param call.opened - Called once the socket opens.
+ * @param call.refused - Fails the channel at once with this error, without a connection.
+ * @param call.translate - Puts a redirect's listed words in this build's language.
  */
 export function openChannel(
   path: string,
-  declared: readonly ErrorMetadata[],
-  own: (error: RpcError<string, unknown>) => RpcError<string, unknown>,
-  { signal }: ChannelCallOptions,
-  opened: () => void = () => undefined,
-  refused?: Error,
-  translate?: TranslateRedirect,
+  {
+    declared,
+    own,
+    options: { signal },
+    opened = () => undefined,
+    refused,
+    translate,
+  }: {
+    declared: readonly ErrorMetadata[];
+    own: (error: RpcError<string, unknown>) => RpcError<string, unknown>;
+    options: ChannelCallOptions;
+    opened?: (() => void) | undefined;
+    refused?: Error | undefined;
+    translate?: TranslateRedirect | undefined;
+  },
 ): Channel<unknown, unknown> {
   const values: unknown[] = [];
   const sends: {
