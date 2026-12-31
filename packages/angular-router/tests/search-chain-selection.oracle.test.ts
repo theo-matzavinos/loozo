@@ -285,6 +285,7 @@ oracleProperty({
 });
 
 const cancellation = "abort during read";
+const unicodeRead = "the cancelled read returns encoded Unicode and a line break";
 const aborted = "the storage read aborts navigation";
 
 // A read of "other" aborts the visit to /else, then returns "saved". The gate must
@@ -296,22 +297,33 @@ oracleProperty({
       "For every valid stored scalar returned after the read synchronously aborts navigation, the restore gate completes without an additional error.",
     authority: "Theophilos Matzavinos's decision on PR #475, 2026-12-31.",
     limits:
-      "One missing string key. The controlled router clears the current navigation during the read. No assertion about a redirect after cancellation.",
+      "One missing string key. The medium campaign draws 0 to 100 Unicode scalar values before percent encoding. The controlled router clears the current navigation during the read. No assertion about a redirect after cancellation.",
   },
   owns: ["_generated/src/restore.ts"],
   histories: {
-    arbitrary: fc.string(),
+    arbitrary: fc.string({ unit: "binary", size: "medium" }),
     runs: 10,
     fixedSeeds: [1],
-    states: [aborted],
-    constructed: [{ name: "saved text after abort", enters: [aborted], build: () => "saved" }],
+    states: [aborted, unicodeRead],
+    constructed: [
+      { name: "saved text after abort", enters: [aborted], build: () => "saved" },
+      {
+        name: "Unicode and a line break after abort",
+        enters: [aborted, unicodeRead],
+        build: () => "é😀\n",
+      },
+    ],
   },
   resolve: (text: string) => encodeURIComponent(text),
   model: (): Step[] => [
     { checkpoint: checkpointOf(0, 0, "gate"), kind: "gate", value: { read: "other" } },
   ],
-  reached: (_text: string, trace: ReadonlyArray<Observation>) =>
-    trace.some((item) => item.checkpoint === checkpointOf(0, 0, "gate")) ? [aborted] : [],
+  reached: (text: string, trace: ReadonlyArray<Observation>) => {
+    if (!trace.some((item) => item.checkpoint === checkpointOf(0, 0, "gate"))) {
+      return [];
+    }
+    return text === "%C3%A9%F0%9F%98%80%0A" ? [aborted, unicodeRead] : [aborted];
+  },
   driver: abortDuringRead,
   check: (_text: string, trace: ReadonlyArray<Observation>, expected: Step[]) =>
     checkSteps(trace, expected, kinds, cancellation),
