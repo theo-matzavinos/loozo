@@ -221,7 +221,7 @@ export function provideActiveRouteHydration(): EnvironmentProviders {
         return;
       }
 
-      return publish(control, current.seed, inject(Router), inject(Location));
+      return publish(control, current.seed, { router: inject(Router), location: inject(Location) });
     }),
   ]);
 }
@@ -386,8 +386,7 @@ class NotSeeded extends Error {}
 async function publish(
   control: SeedControl,
   seed: ActiveRouteSeed,
-  router: Router,
-  location: Location,
+  { router, location }: { router: Router; location: Location },
 ): Promise<void> {
   try {
     const initial = browserUrl(router, location);
