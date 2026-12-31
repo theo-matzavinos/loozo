@@ -160,6 +160,7 @@ export class Clock {
 export interface Pass {
   index: number;
   startedAt: number;
+  compilerState: object | undefined;
   isStopped: () => boolean;
   settled: boolean;
   /** Returns the pass with these filesystem definitions written, by absolute path. */
@@ -247,7 +248,11 @@ async function mockModules(): Promise<void> {
   }));
 
   vi.doMock("../src/generation/generate.js", () => ({
-    generate(_workspace: string, _options: unknown, isStopped: () => boolean) {
+    generate(
+      _workspace: string,
+      _options: unknown,
+      { stopped: isStopped, state: compilerState }: { stopped: () => boolean; state?: object },
+    ) {
       const state = current();
       let settle!: (value: unknown) => void;
       let reject!: (error: Error) => void;
@@ -258,6 +263,7 @@ async function mockModules(): Promise<void> {
       const pass: Pass = {
         index: state.passes.length,
         startedAt: now(),
+        compilerState,
         isStopped,
         settled: false,
         publish: (authored = new Map()) => settle({ words: undefined, authored }),

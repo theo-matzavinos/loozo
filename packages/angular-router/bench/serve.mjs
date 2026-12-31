@@ -87,12 +87,12 @@ if (withoutTitle.routes.split(anchor).length !== 2) {
 }
 
 await writeFile(editedPath, editedRoute.source(true));
-await generate(consumer, { tsconfig, scanDirectories, outDirectory }, () => false);
+await generate(consumer, { tsconfig, scanDirectories, outDirectory }, { stopped: () => false });
 
 const withTitle = await readGenerated();
 
 await writeFile(editedPath, editedRoute.source(false));
-await generate(consumer, { tsconfig, scanDirectories, outDirectory }, () => false);
+await generate(consumer, { tsconfig, scanDirectories, outDirectory }, { stopped: () => false });
 
 if (!sameGenerated(await readGenerated(), withoutTitle)) {
   throw new Error("Generating the title-less route again changed its generated files");

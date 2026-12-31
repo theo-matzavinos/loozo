@@ -50,8 +50,7 @@ export interface Generation {
 export async function generate(
   workspace: string,
   options: GenerationOptions,
-  stopped: () => boolean,
-  state?: GenerationState,
+  { stopped, state }: { stopped: () => boolean; state?: GenerationState | undefined },
 ): Promise<Generation> {
   const { autoDefineRoutes = {}, translateSegments = false } = options;
   let auto: AutoDefineRoutes | undefined;

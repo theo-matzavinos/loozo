@@ -10,6 +10,6 @@ const { tsconfig, scanDirectories, outDirectory } =
   workspace.projects.proof.architect.build.options;
 const started = performance.now();
 
-await generate(consumer, { tsconfig, scanDirectories, outDirectory }, () => false);
+await generate(consumer, { tsconfig, scanDirectories, outDirectory }, { stopped: () => false });
 
 console.log(JSON.stringify({ generateMs: performance.now() - started }));
