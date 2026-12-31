@@ -229,7 +229,7 @@ export function openChannel(
       let error: Error | undefined;
 
       if (typeof status === "number") {
-        error = failureRejection(body, status, declared, own, translate);
+        error = failureRejection(body, status, { declared, own, translate });
       }
 
       finish(error ?? new TypeError("Launch channel sent an unrecognized error"));

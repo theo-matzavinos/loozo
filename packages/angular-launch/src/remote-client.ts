@@ -92,8 +92,11 @@ function failureOf(
   }
 
   return (
-    failureRejection(error.error, error.status, method.errors, owner(group, method), translate) ??
-    error
+    failureRejection(error.error, error.status, {
+      declared: method.errors,
+      own: owner(group, method),
+      translate,
+    }) ?? error
   );
 }
 

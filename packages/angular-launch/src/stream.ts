@@ -61,9 +61,15 @@ function eventData(data: string): unknown {
 export function failureRejection(
   body: unknown,
   status: number,
-  declared: readonly ErrorMetadata[],
-  own: (error: RpcError<string, unknown>) => RpcError<string, unknown>,
-  translate?: TranslateRedirect,
+  {
+    declared,
+    own,
+    translate,
+  }: {
+    declared: readonly ErrorMetadata[];
+    own: (error: RpcError<string, unknown>) => RpcError<string, unknown>;
+    translate?: TranslateRedirect | undefined;
+  },
 ): Error | undefined {
   const frame = recognizedError(body, status, declared);
 
@@ -139,7 +145,7 @@ export async function* openStream(
         throw new TypeError(`Launch stream request failed with status ${response.status}`);
       }
 
-      const error = failureRejection(body, response.status, declared, own, translate);
+      const error = failureRejection(body, response.status, { declared, own, translate });
 
       if (!error) {
         throw new TypeError(`Launch stream request failed with status ${response.status}`);
@@ -199,7 +205,7 @@ export async function* openStream(
           const { status, ...body } = frame;
 
           if (typeof status === "number") {
-            error = failureRejection(body, status, declared, own, translate);
+            error = failureRejection(body, status, { declared, own, translate });
           }
         }
 
