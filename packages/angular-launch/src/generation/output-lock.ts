@@ -224,9 +224,7 @@ function heldBy(output: string, holder: Holder, path: string): GenerationLockedE
 async function reclaim(
   path: string,
   output: string,
-  stale: string,
-  mine: Holder,
-  late: boolean,
+  { stale, mine, late }: { stale: string; mine: Holder; late: boolean },
 ): Promise<"done" | "busy" | "inconclusive"> {
   const gate = path.replace(/\.lock$/, ".reclaim");
   const created = await createExclusive(gate, mine);
@@ -440,7 +438,7 @@ export async function lockOutput(output: string, label: string): Promise<() => P
     let reclaimed: "done" | "busy" | "inconclusive";
 
     try {
-      reclaimed = await reclaim(path, output, holder.token, mine, late);
+      reclaimed = await reclaim(path, output, { stale: holder.token, mine, late });
     } catch (error) {
       if (isOwnFailedRelease) {
         failedReleases.add(holder.token);
