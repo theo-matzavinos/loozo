@@ -622,10 +622,9 @@ function importsProvider(specifier: ts.StringLiteralLike): boolean {
 function checkGeneratedDomain(
   sources: Sources,
   validation: ReturnType<typeof createValidationProgram>,
-  generated: ReadonlyMap<string, string>,
   redirects?: string,
 ): void {
-  const { program, host, semanticDiagnostics } = validation;
+  const { program, host, generated, semanticDiagnostics } = validation;
   const options = program.getCompilerOptions();
   const selected = new Set(generated.keys());
 
@@ -919,7 +918,7 @@ async function generateLocked(
   await validateRoutes(sources, validation, compiler?.routerAnchor);
   await validatePayloadImports(validation, payloads);
   checkLaunchTypes(validation, analysis);
-  checkGeneratedDomain(sources, validation, desired, translateSegments ? redirects : undefined);
+  checkGeneratedDomain(sources, validation, translateSegments ? redirects : undefined);
   publish(plan, options.check === true, stopped, new Map(), new Set());
 
   return words;
