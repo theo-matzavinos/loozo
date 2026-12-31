@@ -404,7 +404,7 @@ export default createBuilder<JsonObject & { buildTarget: string; poll?: number |
         if (process.platform === "win32") {
           watcher.on("raw", (event, name, details) => {
             // schedule() does nothing once serve has stopped.
-            void renamedDirectory(event, name, details, roots).then((renamed) => {
+            void renamedDirectory({ event, name, details }, roots).then((renamed) => {
               if (renamed) {
                 schedule();
               }

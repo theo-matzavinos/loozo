@@ -462,7 +462,7 @@ const builder: Builder<ServeOptions> = createBuilder<ServeOptions>(
         if (process.platform === "win32") {
           watcher.on("raw", (event, name, details) => {
             // schedule() does nothing once serve has stopped.
-            void renamedDirectory(event, name, details, [scanRoot]).then((renamed) => {
+            void renamedDirectory({ event, name, details }, [scanRoot]).then((renamed) => {
               if (renamed) {
                 schedule();
               }

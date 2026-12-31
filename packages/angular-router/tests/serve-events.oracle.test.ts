@@ -1989,7 +1989,9 @@ async function renameDriver(
 
   // A notification serve can't read must not throw: it would reject the watcher's listener.
   try {
-    counts = await renamedDirectory(history.event, names[history.name], details, [root]);
+    counts = await renamedDirectory({ event: history.event, name: names[history.name], details }, [
+      root,
+    ]);
   } catch (error) {
     counts = `threw ${error instanceof Error ? error.message : String(error)}`;
   }

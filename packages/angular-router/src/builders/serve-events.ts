@@ -105,9 +105,7 @@ export async function isInertFileEvent(
  * `raw` internal, so this reads the shape of the pinned 5.0.0.
  */
 export async function renamedDirectory(
-  event: string,
-  name: unknown,
-  details: unknown,
+  { event, name, details }: { event: string; name: unknown; details: unknown },
   roots: readonly string[],
 ): Promise<boolean> {
   if (event !== "rename" || typeof name !== "string" || name === "." || name === "..") {
