@@ -205,11 +205,9 @@ function mergeDriver(plan: MergePlan, observe: (checkpoint: string, value: unkno
       return [key.name, key.array ? arrayParam(codec as never) : codec];
     }),
   );
-  const destination = defineDestination(
-    "h",
-    { search, fragments: ["f"] } as never,
-    `H-merge-${(declared += 1)}`,
-  );
+  const destination = defineDestination("h", { search, fragments: ["f"] } as never, {
+    id: `H-merge-${(declared += 1)}`,
+  });
   const recordOf = (role: Role) =>
     Object.fromEntries(
       plan.keys

@@ -229,16 +229,12 @@ function declare(plan: Plan, log: Stringified[]): Record<Name, object> {
   const search = (keys: readonly Key[]) =>
     Object.fromEntries(keys.map((key) => [key.name, codecFor(key, log)]));
   const suffix = `retention-${(built += 1)}`;
-  const O = defineDestination(
-    "o",
-    { search: search(plan.keys), fragments: ["f"] } as never,
-    `O-${suffix}`,
-  );
-  const C = defineDestination(
-    "c",
-    { parent: O, search: search([plan.tab]) } as never,
-    `C-${suffix}`,
-  );
+  const O = defineDestination("o", { search: search(plan.keys), fragments: ["f"] } as never, {
+    id: `O-${suffix}`,
+  });
+  const C = defineDestination("c", { parent: O, search: search([plan.tab]) } as never, {
+    id: `C-${suffix}`,
+  });
   const G = defineDestination(
     "g/$id",
     {
@@ -246,15 +242,15 @@ function declare(plan: Plan, log: Stringified[]): Record<Name, object> {
       params: { id: codecOf("G.params.id", "hazard", log) },
       fragments: ["f", "top"],
     } as never,
-    `G-${suffix}`,
+    { id: `G-${suffix}` },
   );
-  const U = defineDestination("u", { search: search([plan.same]) } as never, `U-${suffix}`);
-  const UC = defineDestination("k", { parent: U } as never, `UC-${suffix}`);
-  const X = defineDestination("x", { fragments: ["f"] } as never, `X-${suffix}`);
+  const U = defineDestination("u", { search: search([plan.same]) } as never, { id: `U-${suffix}` });
+  const UC = defineDestination("k", { parent: U } as never, { id: `UC-${suffix}` });
+  const X = defineDestination("x", { fragments: ["f"] } as never, { id: `X-${suffix}` });
   const P = defineDestination(
     "item/$id",
     { parent: O, outlet: "panel", params: { id: codecOf("P.params.id", "hazard", log) } } as never,
-    `P-${suffix}`,
+    { id: `P-${suffix}` },
   );
 
   return { O, C, G, U, UC, X, P };

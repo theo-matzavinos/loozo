@@ -416,8 +416,7 @@ const driver = judged<Plan>(
         target = defineDestination(
           "items/$id",
           { params: { id }, search: pick(searchOf.items), fragments: ["top", "detail"] } as never,
-          "items",
-          words("είδη"),
+          { id: "items", segments: words("είδη") },
         );
         mapping = { id: "id" };
         break;
@@ -425,10 +424,9 @@ const driver = judged<Plan>(
         const org = defineDestination(
           "orgs/$o",
           { params: { o: id }, search: pick(["tag"]) } as never,
-          "org",
-          words("οργανισμοί"),
+          { id: "org", segments: words("οργανισμοί") },
         );
-        const layout = defineDestination("", { parent: org } as never, "layout");
+        const layout = defineDestination("", { parent: org } as never, { id: "layout" });
 
         target = defineDestination(
           "items/$i",
@@ -438,48 +436,40 @@ const driver = judged<Plan>(
             search: pick(["page", "q"]),
             fragments: ["detail"],
           } as never,
-          "item",
-          words("είδη"),
+          { id: "item", segments: words("είδη") },
         );
         mapping = { o: "id", i: "id" };
         break;
       }
       case "branch": {
-        const products = defineDestination(
-          "products",
-          { search: pick(searchOf.branch) } as never,
-          "products",
-          words("προϊόντα"),
-        );
+        const products = defineDestination("products", { search: pick(searchOf.branch) } as never, {
+          id: "products",
+          segments: words("προϊόντα"),
+        });
 
         target = defineDestination(
           "item/$id",
           { parent: products, outlet: "detail", params: { id } } as never,
-          "detail-item",
-          words("είδος"),
+          { id: "detail-item", segments: words("είδος") },
         );
         mapping = { id: "id" };
         break;
       }
       case "chat":
-        target = defineDestination(
-          "chat/$id",
-          { outlet: "chat", params: { id } } as never,
-          "chat",
-          words("συνομιλία"),
-        );
+        target = defineDestination("chat/$id", { outlet: "chat", params: { id } } as never, {
+          id: "chat",
+          segments: words("συνομιλία"),
+        });
         mapping = { id: "id" };
         break;
       case "chat rest":
-        target = defineDestination(
-          "$rest[]",
-          { outlet: "chat", params: { rest: id } } as never,
-          "chatRest",
-        );
+        target = defineDestination("$rest[]", { outlet: "chat", params: { rest: id } } as never, {
+          id: "chatRest",
+        });
         mapping = { rest: "rest" };
         break;
       case "root":
-        target = defineDestination("", {} as never, "root");
+        target = defineDestination("", {} as never, { id: "root" });
         mapping = {};
         break;
     }

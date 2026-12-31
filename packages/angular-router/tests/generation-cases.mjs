@@ -4147,7 +4147,7 @@ import { numberParam } from "@loozo/angular-router";
 import { destination as team } from "../../destination.generated.js";
 
 
-${destinationDoc} const routegen$destination = routegen$defineDestination("items/$id", { parent: team, params: { id: numberParam } }, ${itemId})
+${destinationDoc} const routegen$destination = routegen$defineDestination("items/$id", { parent: team, params: { id: numberParam } }, { id: ${itemId} })
 
 
 
@@ -4186,7 +4186,7 @@ import { destination as team } from "../../destination.generated.js";
 ${destinationDoc} const routegen$destination = routegen$defineDestination("old-items/$id", {
   parent: team,
   params: { id: numberParam },
-}, ${oldId})
+}, { id: ${oldId} })
 
 
 
@@ -4553,7 +4553,7 @@ export const link = () => injectItem().link({ params: { teamId: 7, id: "x" } });
   // No type arguments, so inference types the generated id as its literal.
   assert.equal(
     call("teams/$teamId/items/$id"),
-    'routegen$defineDestination("items/$id", { parent: team, params: { id: stringParam }, fragments: ["notes"] }, "src/routes/teams/$teamId/items/$id/route.ts");',
+    'routegen$defineDestination("items/$id", { parent: team, params: { id: stringParam }, fragments: ["notes"] }, { id: "src/routes/teams/$teamId/items/$id/route.ts" });',
   );
 
   // The application type-checks over the generated overlay.
@@ -4590,7 +4590,7 @@ export const drop = () => injectRoute().link({ search: { workspace: undefined } 
   assert.match(destination, /^import \{ retained, stringParam \} from "@loozo\/angular-router";$/m);
   assert.match(
     destination,
-    /routegen\$defineDestination\("ws", \{ search: \{ workspace: retained\(stringParam\) \} \}, "src\/routes\/ws\/route\.ts"\);/,
+    /routegen\$defineDestination\("ws", \{ search: \{ workspace: retained\(stringParam\) \} \}, \{ id: "src\/routes\/ws\/route\.ts" \}\);/,
   );
 
   const { program } = createValidationProgram(sources, desired, []);
@@ -4814,7 +4814,7 @@ export default defineRoute("", {}).context(server).title("Home");
 
   assert.equal(
     read(first, "destination"),
-    `\n\n${destinationDoc} const routegen$destination = routegen$defineDestination("", {}, ${id});\n${destinationTail}`,
+    `\n\n${destinationDoc} const routegen$destination = routegen$defineDestination("", {}, { id: ${id} });\n${destinationTail}`,
   );
   assert.equal(
     read(first, "route").split("\n").slice(0, 3).join("\n"),
@@ -7407,17 +7407,17 @@ async function localizedProject({ catalog = xliff1([]), extra = {} } = {}) {
   };
 }
 
-// What each `$localize` message in a destination copy's fourth argument parses to.
+// What each `$localize` message in a destination copy's segments array parses to.
 async function segmentMessages(copy) {
   const { ɵparseMessage } = await import("@angular/localize");
   const line = copy.split("\n").find((text) => text.includes("routegen$defineDestination("));
-  const start = line.lastIndexOf(", [$localize");
+  const start = line.lastIndexOf("segments: [$localize");
 
   if (start === -1) {
     return undefined;
   }
 
-  const array = line.slice(start + 2, line.lastIndexOf(")"));
+  const array = line.slice(start + "segments: ".length, line.lastIndexOf("]") + 1);
   const messages = new Function("$localize", `return ${array};`)((strings) =>
     ɵparseMessage(strings, []),
   );

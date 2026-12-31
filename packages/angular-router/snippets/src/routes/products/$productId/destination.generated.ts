@@ -4,7 +4,7 @@ import { enumParam, numberParam, withFallback } from "@loozo/angular-router";
   params: { productId: numberParam },
   search: { tab: withFallback(enumParam(["details", "reviews"]), "details") },
   fragments: ["summary", "reviews"],
-}, "src/routes/products/$productId/route.ts");
+}, { id: "src/routes/products/$productId/route.ts" });
 import { defineDestination as routegen$defineDestination } from "@loozo/angular-router/_generated";
 export { routegen$destination as destination };
 // @loozo/angular-router routegen: owned destination.generated.ts

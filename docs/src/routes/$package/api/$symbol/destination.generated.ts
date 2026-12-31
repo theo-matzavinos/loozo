@@ -6,7 +6,7 @@ import { destination as packageRoute } from "../../destination.generated.js";
 /** This route's destination: an inert URL reference for createUrl, handle link/navigate, redirect targets and the active route's is/contains. */ const routegen$destination = routegen$defineDestination("api/$symbol", {
   parent: packageRoute,
   params: { symbol: stringParam },
-}, "src/routes/$package/api/$symbol/route.ts")
+}, { id: "src/routes/$package/api/$symbol/route.ts" })
 
 
 

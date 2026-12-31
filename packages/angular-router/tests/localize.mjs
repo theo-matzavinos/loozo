@@ -336,10 +336,13 @@ function escape(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-// Every translated text a bundle passes for a destination: the array after its canonical id.
+// Every translated text a bundle passes for a destination: the segments beside its canonical id.
 function translatedArguments(code, id) {
   // Minifiers quote with ", ' or a backtick.
-  const pattern = new RegExp(`["'\`]${escape(id)}["'\`],\\[["'\`]([^"'\`]*)["'\`]\\]`, "g");
+  const pattern = new RegExp(
+    `["'\`]${escape(id)}["'\`],segments:\\[["'\`]([^"'\`]*)["'\`]\\]`,
+    "g",
+  );
   const result = [];
 
   for (const match of code.matchAll(pattern)) {

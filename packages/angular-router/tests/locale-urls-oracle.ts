@@ -794,12 +794,10 @@ export function driver(plan: Plan, observe: (checkpoint: string, value: unknown)
       segment.kind === "static" ? [segment.build] : [],
     );
 
-    destination = defineDestination(
-      decl.path as never,
-      facts(decl, destination) as never,
-      `src/routes/d${index}/route.ts`,
-      decl.translated ? translated : undefined,
-    ) as object;
+    destination = defineDestination(decl.path as never, facts(decl, destination) as never, {
+      id: `src/routes/d${index}/route.ts`,
+      segments: decl.translated ? translated : undefined,
+    }) as object;
   }
 
   const target = targetOf(plan, destination!);

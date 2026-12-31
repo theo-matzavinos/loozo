@@ -334,7 +334,7 @@ const arrayCodec: ParamCodec<readonly string[]> = {
 const destination = defineDestination(
   "docs/$parts[]",
   { params: { parts: stringParam }, fragments: ["summary"] },
-  "docs",
+  { id: "docs" },
 );
 
 defineRoute("packed/$array", { params: { array: arrayCodec } }).redirect({
@@ -368,25 +368,23 @@ declare const translatedText: string;
 const translated = defineDestination(
   "products/$productId",
   { params: { productId: numberParam } },
-  "src/routes/products/$productId/route.ts",
-  [translatedText],
+  { id: "src/routes/products/$productId/route.ts", segments: [translatedText] },
 );
 const translatedChild = defineDestination(
   "reviews",
   { parent: translated },
-  "src/routes/products/$productId/reviews/route.ts",
-  [translatedText],
+  { id: "src/routes/products/$productId/reviews/route.ts", segments: [translatedText] },
 );
 
 const canonical = defineDestination(
   "products/$productId",
   { params: { productId: numberParam } },
-  "src/routes/products/$productId/route.ts",
+  { id: "src/routes/products/$productId/route.ts" },
 );
 const canonicalChild = defineDestination(
   "reviews",
   { parent: canonical },
-  "src/routes/products/$productId/reviews/route.ts",
+  { id: "src/routes/products/$productId/reviews/route.ts" },
 );
 
 exact<Equal<typeof translated, typeof canonical>>();
@@ -409,7 +407,7 @@ localeUrls(translated);
 // @ts-expect-error A route isn't a destination.
 localeUrls(product, { params: { productId: 1 } });
 
-const root = defineDestination("", {}, "root");
+const root = defineDestination("", {}, { id: "root" });
 const unknownReplacement = { extra: "x" };
 
 defineRoute("alias", {}).redirect({
@@ -434,7 +432,7 @@ const prototypeOptionalTo = defineDestination(
       valueOf: enumParam(["one", "two"]),
     },
   },
-  "prototype-optional",
+  { id: "prototype-optional" },
 );
 const prototypeOptional = defineRoute("prototype-optional", {
   search: {
@@ -512,7 +510,7 @@ createUrl(prototypeAll, { search: { constructor: () => undefined } });
 const onlyConstructorTo = defineDestination(
   "only-constructor",
   { search: { constructor: stringParam } },
-  "only-constructor",
+  { id: "only-constructor" },
 );
 const onlyConstructor = defineRoute("only-constructor", {
   search: { constructor: stringParam },
@@ -563,7 +561,7 @@ defineRoute("prototype-replace-wrong", {}).redirect({
 const mixedPrototypeTo = defineDestination(
   "prototype-mixed",
   { search: { q: numberParam, constructor: stringParam, toString: numberParam } },
-  "prototype-mixed",
+  { id: "prototype-mixed" },
 );
 const mixedPrototype = defineRoute("prototype-mixed", {
   search: {
@@ -629,7 +627,11 @@ createUrl(mixedPrototype, { search: wrongMultiple });
 // @ts-expect-error Supplied bindings retain their codec type through a variable.
 createUrl(mixedPrototype, { search: wrongRequired });
 
-const ordinaryTo = defineDestination("ordinary", { search: { q: numberParam } }, "ordinary");
+const ordinaryTo = defineDestination(
+  "ordinary",
+  { search: { q: numberParam } },
+  { id: "ordinary" },
+);
 const ordinary = defineRoute("ordinary", { search: { q: numberParam } });
 const structuralExtra = { q: 7, extra: "structural" };
 
@@ -754,7 +756,7 @@ const undefinedBox: ParamCodec<BoxWithUndefined> = {
 const ownUndefinedTo = defineDestination(
   "own-undefined",
   { search: { q: undefinedCodec, box: undefinedBox } },
-  "own-undefined",
+  { id: "own-undefined" },
 );
 const ownUndefined = defineRoute("own-undefined", {
   search: { q: undefinedCodec, box: undefinedBox },
@@ -794,7 +796,7 @@ createUrl(ownUndefined, {
 const invalidItemTo = defineDestination(
   "invalid-items/$id",
   { params: { id: numberParam } },
-  "invalid-items",
+  { id: "invalid-items" },
 );
 const invalidItem = defineRoute("invalid-items/$id", {
   params: { id: numberParam },
@@ -851,7 +853,7 @@ const pagedTo = defineDestination(
       q: stringParam,
     },
   },
-  "paged",
+  { id: "paged" },
 );
 const paged = defineRoute("paged", {
   search: {
@@ -897,7 +899,7 @@ createUrl(paged, { search: { other: 2 } });
 const fallbackOnlyTo = defineDestination(
   "fallback-only",
   { search: { page: withFallback(numberParam, 1) } },
-  "fallback-only",
+  { id: "fallback-only" },
 );
 const fallbackOnly = defineRoute("fallback-only", {
   search: { page: withFallback(numberParam, 1) },
@@ -971,7 +973,7 @@ pagedHandle.data = otherData;
 const articlesTo = defineDestination(
   "articles",
   { search: { tag: arrayParam(enumParam(["news", "guides"])), single: stringParam } },
-  "articles",
+  { id: "articles" },
 );
 const articles = defineRoute("articles", {
   search: { tag: arrayParam(enumParam(["news", "guides"])), single: stringParam },
@@ -1110,7 +1112,7 @@ defineRoute("articles-replace-wrong", {}).redirect({
 
 // Steps: each at most once, in any order; a used step is gone from the value.
 const once = defineRoute("once/$id", { params: { id: numberParam } });
-const redirectTarget = defineDestination("redirect-target", {}, "redirect-target");
+const redirectTarget = defineDestination("redirect-target", {}, { id: "redirect-target" });
 const drop = { to: redirectTarget, search: { mode: "drop" }, fragment: { mode: "drop" } } as const;
 // @ts-expect-error canMatch is used.
 once.canMatch([]).canMatch([]);
@@ -1230,12 +1232,12 @@ const authoredDocs = defineRoute("docs/$rest[]", {
 const orgDestination = defineDestination(
   "orgs/$orgId",
   { params: { orgId: numberParam }, search: { tab: tabCodec } },
-  "src/routes/org/route.ts",
+  { id: "src/routes/org/route.ts" },
 );
 const pathlessDestination = defineDestination(
   "",
   { parent: orgDestination },
-  "src/routes/org/pathless/route.ts",
+  { id: "src/routes/org/pathless/route.ts" },
 );
 const leafDestination = defineDestination(
   "items/$itemId",
@@ -1245,12 +1247,12 @@ const leafDestination = defineDestination(
     search: { q: numberParam },
     fragments: ["detail"],
   },
-  "src/routes/org/pathless/leaf/route.ts",
+  { id: "src/routes/org/pathless/leaf/route.ts" },
 );
 const docsDestination = defineDestination(
   "docs/$rest[]",
   { params: { rest: stringParam }, fragments: ["top"] },
-  "src/routes/docs/route.ts",
+  { id: "src/routes/docs/route.ts" },
 );
 const orgCopy = routeOf(defineRoute, orgDestination)
   .resolve({ orgData: ({ params }) => `org-${params.orgId}` })
@@ -1310,13 +1312,17 @@ createUrl(pathlessDestination, { params: { orgId: 1, itemId: 2 } });
 
 // Admission: routes and destinations don't stand in for each other.
 // @ts-expect-error A catchall destination can't have children.
-defineDestination("x", { parent: docsDestination }, "x");
+defineDestination("x", { parent: docsDestination }, { id: "x" });
 // @ts-expect-error A destination is not a route's parent.
 defineRoute("x", { parent: leafDestination });
 // @ts-expect-error A route is not a destination's parent.
-defineDestination("x", { parent: authoredLeaf }, "x");
-// @ts-expect-error An inherited key can't be redeclared.
-defineDestination("y/$orgId", { parent: orgDestination, params: { orgId: numberParam } }, "y");
+defineDestination("x", { parent: authoredLeaf }, { id: "x" });
+defineDestination(
+  "y/$orgId",
+  // @ts-expect-error An inherited key can't be redeclared.
+  { parent: orgDestination, params: { orgId: numberParam } },
+  { id: "y" },
+);
 // @ts-expect-error A route copy is not a destination.
 routeOf(defineRoute, leafCopy);
 // @ts-expect-error A destination is not a parent copy.
@@ -1329,7 +1335,7 @@ declare const orgHandle: Handle<typeof orgCopy>;
 const twin = defineDestination(
   "orgs/$orgId",
   { params: { orgId: numberParam }, search: { tab: tabCodec } },
-  "other",
+  { id: "other" },
 );
 declare const either: typeof orgDestination | typeof twin;
 
@@ -1423,7 +1429,7 @@ active.is(docsDestination);
 const oldDestination = defineDestination(
   "old/$orgId/$itemId",
   { params: { orgId: numberParam, itemId: numberParam } },
-  "src/routes/old/route.ts",
+  { id: "src/routes/old/route.ts" },
 );
 const oldCopy = routeOf(defineRoute, oldDestination).redirect({
   to: leafDestination,
@@ -1505,11 +1511,15 @@ const authoredXleaf = extended("i/$id", {
   parent: authoredXorg,
   params: { id: numberParam },
 }).resolve({ total: ({ rpc, params }) => rpc.count() + params.id + params.orgId });
-const xorgDestination = defineDestination("x/$orgId", { params: { orgId: numberParam } }, "xorg");
+const xorgDestination = defineDestination(
+  "x/$orgId",
+  { params: { orgId: numberParam } },
+  { id: "xorg" },
+);
 const xleafDestination = defineDestination(
   "i/$id",
   { parent: xorgDestination, params: { id: numberParam } },
-  "xleaf",
+  { id: "xleaf" },
 );
 // The extension overload resolves first, so the copy offers the contributed steps.
 const xorgCopy = routeOf(extended, xorgDestination)
@@ -1563,33 +1573,37 @@ defineRoute("x", { parent: oChat, search: { q: stringParam } });
 const oProductsDestination = defineDestination(
   "products",
   { search: { sort: enumParam(["name", "price"]) } },
-  "oProducts",
+  { id: "oProducts" },
 );
-const oListDestination = defineDestination("list", { parent: oProductsDestination }, "oList");
+const oListDestination = defineDestination(
+  "list",
+  { parent: oProductsDestination },
+  { id: "oList" },
+);
 const oItemDestination = defineDestination(
   "item/$id",
   { parent: oProductsDestination, outlet: "detail", params: { id: numberParam } },
-  "oItem",
+  { id: "oItem" },
 );
 const oChatDestination = defineDestination(
   "chat/$id",
   { outlet: "chat", params: { id: numberParam } },
-  "oChat",
+  { id: "oChat" },
 );
 const oSettingsDestination = defineDestination(
   "settings",
   { parent: oChatDestination },
-  "oSettings",
+  { id: "oSettings" },
 );
 const oRestDestination = defineDestination(
   "$rest[]",
   { outlet: "chat", params: { rest: stringParam } },
-  "oRest",
+  { id: "oRest" },
 );
 const oTwinDestination = defineDestination(
   "chat/$id",
   { outlet: "chat", params: { id: numberParam } },
-  "oTwin",
+  { id: "oTwin" },
 );
 declare const oEither: typeof oChatDestination | typeof oTwinDestination;
 const oProductsCopy = routeOf(defineRoute, oProductsDestination);
@@ -1611,7 +1625,7 @@ exact<Equal<OutletOf<typeof oListCopy>, undefined>>();
 const xChatDestination = defineDestination(
   "c/$id",
   { outlet: "chat", params: { id: numberParam } },
-  "xChat",
+  { id: "xChat" },
 );
 const xChatCopy = routeOf(extended, xChatDestination).groups({ count: () => 1 });
 const xChatAuthored = extended("c/$id", { outlet: "chat", params: { id: numberParam } });
@@ -1701,22 +1715,22 @@ if (shell.is(oListDestination)) {
 const oNestedRestDestination = defineDestination(
   "$rest[]",
   { parent: oProductsDestination, outlet: "detail", params: { rest: stringParam } },
-  "oNestedRest",
+  { id: "oNestedRest" },
 );
 const oPanelDestination = defineDestination(
   "panel",
   { parent: oProductsDestination, outlet: "detail" },
-  "oPanel",
+  { id: "oPanel" },
 );
 const oPanelRestDestination = defineDestination(
   "$rest[]",
   { parent: oPanelDestination, params: { rest: stringParam } },
-  "oPanelRest",
+  { id: "oPanelRest" },
 );
 const oFilesDestination = defineDestination(
   "files/$rest[]",
   { outlet: "chat", params: { rest: stringParam } },
-  "oFiles",
+  { id: "oFiles" },
 );
 const oPanelCopy = routeOf(defineRoute, oPanelDestination, oProductsCopy);
 const oRestCopy = routeOf(defineRoute, oRestDestination);

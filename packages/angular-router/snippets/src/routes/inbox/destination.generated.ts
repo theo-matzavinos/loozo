@@ -11,7 +11,7 @@ import {
     pageSize: remembered(withFallback(numberParam, 20), "inbox.pageSize"),
     sort: remembered(enumParam(["newest", "oldest"]), "inbox.sort"),
   },
-}, "src/routes/inbox/route.ts");
+}, { id: "src/routes/inbox/route.ts" });
 import { defineDestination as routegen$defineDestination } from "@loozo/angular-router/_generated";
 export { routegen$destination as destination };
 // @loozo/angular-router routegen: owned destination.generated.ts

@@ -2,7 +2,7 @@ import { numberParam } from "@loozo/angular-router";
 import { destination as parent } from "../destination.generated.js";
 
 
-/** This route's destination: an inert URL reference for createUrl, handle link/navigate, redirect targets and the active route's is/contains. */ const routegen$destination = routegen$defineDestination("$productId", { parent, params: { productId: numberParam } }, "src/routes/old-products/$productId/route.ts")
+/** This route's destination: an inert URL reference for createUrl, handle link/navigate, redirect targets and the active route's is/contains. */ const routegen$destination = routegen$defineDestination("$productId", { parent, params: { productId: numberParam } }, { id: "src/routes/old-products/$productId/route.ts" })
 
 
 

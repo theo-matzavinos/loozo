@@ -157,8 +157,7 @@ interface Stage {
 const looseDestination = defineDestination as unknown as (
   path: string,
   facts: object,
-  id: string,
-  segments?: readonly string[],
+  generated: { id: string; segments?: readonly string[] },
 ) => object;
 const looseRouteOf = routeOf as unknown as (
   factory: unknown,
@@ -550,7 +549,10 @@ async function driveFacts(plan: FactsPlan, observe: Observe, subject: Subject): 
         : {}),
     };
     const destination = subject.call(() =>
-      looseDestination(path, facts, `${id}-${index}`, level.segments ?? undefined),
+      looseDestination(path, facts, {
+        id: `${id}-${index}`,
+        segments: level.segments ?? undefined,
+      }),
     );
 
     labels.name(destination, `level${index}`);
@@ -558,8 +560,10 @@ async function driveFacts(plan: FactsPlan, observe: Observe, subject: Subject): 
   }
 
   const leaf = destinations[last];
-  const other = subject.call(() => looseDestination("other", {}, `${id}-other`));
-  const unrelated = subject.call(() => looseDestination("unrelated", {}, `${id}-unrelated`));
+  const other = subject.call(() => looseDestination("other", {}, { id: `${id}-other` }));
+  const unrelated = subject.call(() =>
+    looseDestination("unrelated", {}, { id: `${id}-unrelated` }),
+  );
   const contribution = { contribution: true };
 
   labels.name(other, "other");
@@ -704,8 +708,8 @@ async function driveFacts(plan: FactsPlan, observe: Observe, subject: Subject): 
       case "ordinary copy":
         return extension(looseRouteOf(defineRoute, unrelated) as never);
       case "copy below an extension": {
-        const above = looseDestination("above", {}, `${id}-above`);
-        const below = looseDestination("below", { parent: above }, `${id}-below`);
+        const above = looseDestination("above", {}, { id: `${id}-above` });
+        const below = looseDestination("below", { parent: above }, { id: `${id}-below` });
 
         return extension(
           looseRouteOf(
@@ -996,7 +1000,7 @@ async function driveOptions(
   const labels = new Labels();
   const factory = makeFactory(labels, [], new InjectionToken<object>("unused"), subject);
   const id = `options-${(declarations += 1)}`;
-  const destination = subject.call(() => looseDestination("orders", {}, id));
+  const destination = subject.call(() => looseDestination("orders", {}, { id }));
   const values: Record<string, unknown> = {
     providers: [{ provide: "token", useValue: 1 }],
     data: { [Symbol("datum")]: 1, name: "orders" },
@@ -1779,7 +1783,7 @@ async function driveSlots(plan: SlotsHistory, observe: Observe, subject: Subject
     plan.ancestry === "top"
       ? undefined
       : subject.call(() =>
-          looseDestination("shop/$s", { params: { s: stringParam } }, `${id}-shop`),
+          looseDestination("shop/$s", { params: { s: stringParam } }, { id: `${id}-shop` }),
         );
   const destinationFacts = {
     ...facts,
@@ -1790,7 +1794,7 @@ async function driveSlots(plan: SlotsHistory, observe: Observe, subject: Subject
       : { search: { ...(facts as { search?: object }).search, t: stringParam } }),
   };
   const destination = subject.call(() =>
-    looseDestination(pagePath(plan.param), destinationFacts, id),
+    looseDestination(pagePath(plan.param), destinationFacts, { id }),
   );
   const calls: Record<string, CallView> = {};
   const values: Record<string, unknown> = {};
@@ -2060,7 +2064,7 @@ async function driveSlots(plan: SlotsHistory, observe: Observe, subject: Subject
         looseDestination(
           "primary",
           { search: { q: remembered(stringParam as never, `${id}-p`) } },
-          `${id}-primary`,
+          { id: `${id}-primary` },
         ) as never,
       ),
     );
@@ -2077,7 +2081,7 @@ async function driveSlots(plan: SlotsHistory, observe: Observe, subject: Subject
               ? { search: { x: remembered(stringParam as never, `${id}-x`) } }
               : {}),
           },
-          `${id}-next`,
+          { id: `${id}-next` },
         ) as never,
       ),
     );
@@ -2232,7 +2236,7 @@ async function driveSlots(plan: SlotsHistory, observe: Observe, subject: Subject
   // below a parent, Angular's root and a native record where the generated parent belongs. A
   // store whose gate lets this navigation pass keeps the restore from deciding first.
   const unrelatedRecord = subject.call(() =>
-    record(looseDestination("unrelated", {}, `${id}-unrelated`) as never),
+    record(looseDestination("unrelated", {}, { id: `${id}-unrelated` }) as never),
   );
   const foreign = node({ path: "orders", ...unrelatedRecord, ...base }, ownUrl, outlet);
   const factless = node({ path: "orders", ...base }, ownUrl, outlet);

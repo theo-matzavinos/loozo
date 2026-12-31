@@ -447,7 +447,7 @@ import { defineDestination } from "@loozo/angular-router/_generated";
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 function expect<T extends true>(): T | void {}
 
-const signInPage = defineDestination("sign-in", {}, "src/routes/sign-in/route.ts");
+const signInPage = defineDestination("sign-in", {}, { id: "src/routes/sign-in/route.ts" });
 
 export interface User { id: string }
 
@@ -689,7 +689,7 @@ import { redirect, type RequestScope, type Schema } from "@loozo/angular-launch/
 import { callProcedure } from "@loozo/angular-launch/testing";
 import { defineDestination } from "@loozo/angular-router/_generated";
 
-const signInPage = defineDestination("sign-in", {}, "src/routes/sign-in/route.ts");
+const signInPage = defineDestination("sign-in", {}, { id: "src/routes/sign-in/route.ts" });
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 function expect<T extends true>(): T | void {}
@@ -807,9 +807,9 @@ import { redirect } from "@loozo/angular-launch/server";
 import { createUrl, numberParam, stringParam } from "@loozo/angular-router";
 import { defineDestination } from "@loozo/angular-router/_generated";
 
-const signIn = defineDestination("sign-in", { search: { next: stringParam } }, "src/routes/sign-in/route.ts");
-const todo = defineDestination("todos/$id", { params: { id: numberParam }, fragments: ["title"] }, "src/routes/todos/$id/route.ts");
-const help = defineDestination("help/$topic[]", { params: { topic: stringParam } }, "src/routes/help/$topic[]/route.ts");
+const signIn = defineDestination("sign-in", { search: { next: stringParam } }, { id: "src/routes/sign-in/route.ts" });
+const todo = defineDestination("todos/$id", { params: { id: numberParam }, fragments: ["title"] }, { id: "src/routes/todos/$id/route.ts" });
+const help = defineDestination("help/$topic[]", { params: { topic: stringParam } }, { id: "src/routes/help/$topic[]/route.ts" });
 
 const errors: Error[] = [
   redirect(signIn, {}),

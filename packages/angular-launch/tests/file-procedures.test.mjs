@@ -875,7 +875,7 @@ function client({ platform = "browser", interceptors = [] } = {}) {
     // HttpTestingController's requests never settle on their own; this injector has no app.
     { provide: PendingTasks, useValue: { add: () => assert.fail("Unexpected stability task") } },
   ]);
-  const destination = defineDestination("files", {}, "files");
+  const destination = defineDestination("files", {}, { id: "files" });
   const copy = authoredRouteOf()(clientRoute, destination, undefined, {
     remote: {
       files: {

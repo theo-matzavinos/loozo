@@ -31,8 +31,8 @@ const { defineDestination, defineRoute, numberParam, stringParam, arrayParam, wi
   await import("@loozo/angular-router/_core");
 
 // The German build's destinations: each translated static segment carries its German text.
-const root = defineDestination("", {}, "root", []);
-const products = defineDestination("products", {}, "products", ["produkte"]);
+const root = defineDestination("", {}, { id: "root", segments: [] });
+const products = defineDestination("products", {}, { id: "products", segments: ["produkte"] });
 const product = defineDestination(
   "products/$id",
   {
@@ -44,42 +44,49 @@ const product = defineDestination(
     },
     fragments: ["reviews"],
   },
-  "product",
-  ["produkte"],
+  { id: "product", segments: ["produkte"] },
 );
 const compare = defineDestination(
   "compare/$id/with/$id",
   { params: { id: numberParam } },
-  "compare",
-  ["vergleich", "mit"],
+  { id: "compare", segments: ["vergleich", "mit"] },
 );
-const docs = defineDestination("docs/$path[]", { params: { path: stringParam } }, "docs", [
-  "dokumente",
-]);
-const team = defineDestination("teams/$teamId", { params: { teamId: numberParam } }, "team", [
-  "teams",
-]);
-const members = defineDestination("members", { parent: team }, "members", ["mitglieder"]);
-const group = defineDestination("", {}, "group", []);
-const grouped = defineDestination("products", { parent: group }, "grouped", ["produkte"]);
-const old = defineDestination("old-products", {}, "old", ["alte-produkte"]);
+const docs = defineDestination(
+  "docs/$path[]",
+  { params: { path: stringParam } },
+  { id: "docs", segments: ["dokumente"] },
+);
+const team = defineDestination(
+  "teams/$teamId",
+  { params: { teamId: numberParam } },
+  { id: "team", segments: ["teams"] },
+);
+const members = defineDestination(
+  "members",
+  { parent: team },
+  { id: "members", segments: ["mitglieder"] },
+);
+const group = defineDestination("", {}, { id: "group", segments: [] });
+const grouped = defineDestination(
+  "products",
+  { parent: group },
+  { id: "grouped", segments: ["produkte"] },
+);
+const old = defineDestination("old-products", {}, { id: "old", segments: ["alte-produkte"] });
 const redirect = defineDestination(
   "$productId",
   { parent: old, params: { productId: numberParam } },
-  "redirect",
-  [],
+  { id: "redirect", segments: [] },
 );
 const item = defineDestination(
   "item/$id",
   { parent: products, outlet: "detail", params: { id: numberParam } },
-  "item",
-  ["artikel"],
+  { id: "item", segments: ["artikel"] },
 );
 const chat = defineDestination(
   "chat/$id",
   { outlet: "chat", params: { id: numberParam } },
-  "chat",
-  ["unterhaltung"],
+  { id: "chat", segments: ["unterhaltung"] },
 );
 
 function urls(destination, values) {
@@ -170,7 +177,7 @@ test("search, fragments and encoding are createUrl's", () => {
   });
 
   // A translated word is component-encoded like any static text.
-  const umlaut = defineDestination("über", {}, "umlaut", ["ueber"]);
+  const umlaut = defineDestination("über", {}, { id: "umlaut", segments: ["ueber"] });
 
   assert.deepEqual(urls(umlaut, {}), {
     en: "/en/%C3%BCber",
@@ -199,7 +206,11 @@ test("named-outlet branches keep their outlet name and map anchor and group word
 test("a word the table doesn't list keeps its authored text; untranslated destinations map too", () => {
   // This build translates "settings", but the table has no entry for it: every locale uses the
   // authored word.
-  const settings = defineDestination("settings", {}, "settings", ["einstellungen"]);
+  const settings = defineDestination(
+    "settings",
+    {},
+    { id: "settings", segments: ["einstellungen"] },
+  );
 
   assert.deepEqual(localeUrls(settings, {}), [
     { locale: "en", url: "/en/settings" },
@@ -208,7 +219,11 @@ test("a word the table doesn't list keeps its authored text; untranslated destin
   ]);
 
   // A build without translateSegments: its destinations carry authored words only.
-  const untranslated = defineDestination("products/$id", { params: { id: numberParam } }, "plain");
+  const untranslated = defineDestination(
+    "products/$id",
+    { params: { id: numberParam } },
+    { id: "plain" },
+  );
 
   assert.deepEqual(localeUrls(untranslated, { params: { id: 2 } }), [
     { locale: "en", url: "/en/products/2" },
@@ -277,8 +292,7 @@ test("errors are createUrl's; anything but a genuine destination is rejected", (
         },
       },
     },
-    "failing",
-    [],
+    { id: "failing", segments: [] },
   );
 
   assert.throws(

@@ -22,8 +22,8 @@ const [core, ng, testing, routes, generated, facts, adapters, inputs] = await Pr
   import(new URL("_generated/src/inputs.ts", root)),
 ]);
 
-const parent = routes.defineDestination("p", {}, "p");
-const child = routes.defineDestination("c", { parent }, "p/c");
+const parent = routes.defineDestination("p", {}, { id: "p" });
+const child = routes.defineDestination("c", { parent }, { id: "p/c" });
 const paths = [];
 const parentCopy = routes
   .routeOf(routes.defineRoute, parent)

@@ -676,7 +676,7 @@ export function copies(
     end: exported.expression.getStart(source),
   };
   const lastArgument = root.arguments[root.arguments.length - 1];
-  let destinationArguments = `, ${JSON.stringify(declaration.id)}`;
+  let generated = `id: ${JSON.stringify(declaration.id)}`;
 
   // On the root's line, so copy diagnostics keep the declaration's lines.
   if (wiring.translate) {
@@ -689,7 +689,7 @@ export function copies(
     }
 
     if (messages.length > 0) {
-      destinationArguments += `, [${messages.join(", ")}]`;
+      generated += `, segments: [${messages.join(", ")}]`;
     }
   }
 
@@ -700,7 +700,7 @@ export function copies(
       end: root.expression.end,
       text: "routegen$defineDestination",
     },
-    { start: lastArgument.end, end: lastArgument.end, text: destinationArguments },
+    { start: lastArgument.end, end: lastArgument.end, text: `, { ${generated} }` },
     ...steps(() => true),
     ...removals(destinationLive),
   ];

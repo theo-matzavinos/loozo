@@ -50,7 +50,7 @@ function client({ interceptors = [], translate } = {}) {
   }
 
   const injector = createEnvironmentInjector(providers);
-  const destination = defineDestination("items", {}, "items");
+  const destination = defineDestination("items", {}, { id: "items" });
   const copy = authoredRouteOf()(clientRoute, destination, undefined, {
     remote: {
       items: {

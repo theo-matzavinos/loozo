@@ -94,7 +94,7 @@ const serializer = new DefaultUrlSerializer();
 const looseDestination = defineDestination as unknown as (
   path: string,
   facts: object,
-  id: string,
+  generated: { id: string },
 ) => object;
 const looseRouteOf = routeOf as unknown as (
   factory: unknown,
@@ -191,7 +191,7 @@ function declarePages(
       params: { t: numberParam },
       search: { density: remembered(scriptedCodec("density", false, subject, thrown), "density") },
     },
-    "team",
+    { id: "team" },
   );
   const items = looseDestination(
     "items",
@@ -205,14 +205,14 @@ function declarePages(
         tag: remembered(arrayParam(scriptedCodec("tag", false, subject, thrown) as never), "tag"),
       },
     },
-    "items",
+    { id: "items" },
   );
   const other = looseDestination(
     "else",
     { search: { extra: remembered(scriptedCodec("extra", false, subject, thrown), "other") } },
-    "other",
+    { id: "other" },
   );
-  const outside = looseDestination("outside", {}, "outside");
+  const outside = looseDestination("outside", {}, { id: "outside" });
   const teamRoute = looseRouteOf(defineRoute, team);
   const config = (destination: object, route: object): Route =>
     ({
