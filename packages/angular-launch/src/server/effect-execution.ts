@@ -6,15 +6,19 @@ export interface EffectExecution {
   middleware(
     callback: (args: object) => unknown,
     args: object,
-    next: (execution: EffectExecution) => Promise<object>,
-    expected: ExpectedFailure,
-    signal: AbortSignal | undefined,
-    carried: (error: unknown) => void,
+    options: {
+      next: (execution: EffectExecution) => Promise<object>;
+      expected: ExpectedFailure;
+      signal: AbortSignal | undefined;
+      carried: (error: unknown) => void;
+    },
   ): Promise<unknown>;
   run(
     value: unknown,
-    expected: ExpectedFailure,
-    mode: "stage" | "query" | "mutation",
-    signal: AbortSignal,
+    options: {
+      expected: ExpectedFailure;
+      mode: "stage" | "query" | "mutation";
+      signal: AbortSignal;
+    },
   ): Promise<unknown>;
 }

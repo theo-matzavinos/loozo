@@ -352,11 +352,13 @@ async function runChain(
         returned = await active.middleware(
           entry.runEffect as (args: object) => unknown,
           { ...args, context },
-          next,
-          expected,
-          querySignal,
-          (error) => {
-            carried = { error };
+          {
+            next,
+            expected,
+            signal: querySignal,
+            carried: (error) => {
+              carried = { error };
+            },
           },
         );
       } else {
@@ -641,7 +643,7 @@ export async function runProcedure(
               let output: unknown;
               const kind = procedure.kind;
               if (handlerExecution && (kind === "query" || kind === "mutation")) {
-                output = await handlerExecution.run(result, expected, kind, signal);
+                output = await handlerExecution.run(result, { expected, mode: kind, signal });
               } else {
                 output = await result;
               }

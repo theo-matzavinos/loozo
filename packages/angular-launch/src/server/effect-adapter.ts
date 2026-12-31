@@ -28,13 +28,14 @@ export function executionFor(
   async function execute(
     run: Runner,
     program: Program,
-    expected: ExpectedFailure,
     options: {
+      expected: ExpectedFailure;
       signal?: AbortSignal;
       mutation?: boolean;
       restore?: (cause: Cause.Cause<unknown>) => void;
     },
   ): Promise<unknown> {
+    const { expected } = options;
     let entered = false;
     const guarded = Effect.suspend(() => {
       // Service initialization may have outlived the caller. Check again
@@ -81,16 +82,16 @@ export function executionFor(
   function execution(run: Runner): EffectExecution {
     return {
       isInterruption,
-      run(value, expected, mode, signal) {
+      run(value, { expected, mode, signal }) {
         // Effect.isEffect alone accepts a JSON record with a "~effect/Effect" key.
         if (!Effect.isEffect(value) || typeof value[Symbol.iterator] !== "function") {
           return Promise.resolve(value);
         }
 
-        return execute(run, value, expected, { signal, mutation: mode === "mutation" });
+        return execute(run, value, { expected, signal, mutation: mode === "mutation" });
       },
 
-      middleware(callback, args, next, expected, signal, carried) {
+      middleware(callback, args, { next, expected, signal, carried }) {
         let rejection: { error: unknown; reasons: readonly Cause.Reason<unknown>[] } | undefined;
 
         function reject(error: unknown) {
@@ -175,7 +176,7 @@ export function executionFor(
             return expected(error) ? Effect.fail(error) : Effect.die(error);
           }
         });
-        return execute(run, program, expected, { signal, restore });
+        return execute(run, program, { expected, signal, restore });
       },
     };
   }

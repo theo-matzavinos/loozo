@@ -117,12 +117,11 @@ function invoke(stage: Stage, args: StageArgs<object>): Promise<object> {
       return Promise.resolve(result);
     }
 
-    return stage.effect.run(
-      result,
-      (error) => outcomeOf(error) !== undefined,
-      "stage",
-      args.signal,
-    ) as Promise<object>;
+    return stage.effect.run(result, {
+      expected: (error) => outcomeOf(error) !== undefined,
+      mode: "stage",
+      signal: args.signal,
+    }) as Promise<object>;
   } catch (error) {
     return Promise.reject(error);
   }
