@@ -339,7 +339,6 @@ type Inherited = Omit<UrlMetadata, "parent"> & { readonly parent?: unknown };
 function checkRememberedIds(
   localSearch: Readonly<Record<string, ParamCodec<any>>>,
   inherited: Inherited | undefined,
-  parent: unknown,
   inheritedOf: (parent: unknown) => Inherited,
 ): void {
   const users = new Map<string, string>();
@@ -373,7 +372,7 @@ function checkRememberedIds(
     let where = "";
 
     if (!local.has(other)) {
-      where = `, inherited from ${ownerPath(other, parent, inheritedOf)}`;
+      where = `, inherited from ${ownerPath(other, inherited!, inheritedOf)}`;
     }
 
     throw new TypeError(`Remembered search id "${id}" is used by ${key} and by ${other}${where}`);
@@ -383,11 +382,9 @@ function checkRememberedIds(
 // The effective path of the ancestor that declares an inherited key, as authored: "/orders/$id".
 function ownerPath(
   key: string,
-  parent: unknown,
+  facts: Inherited,
   inheritedOf: (parent: unknown) => Inherited,
 ): string {
-  let facts = inheritedOf(parent);
-
   while (!has(facts.localSearch, key) && facts.parent !== undefined) {
     facts = inheritedOf(facts.parent);
   }
@@ -491,7 +488,7 @@ function facts<Parent>(
     checkInheritedSearch(key, inherited);
   }
 
-  checkRememberedIds(localSearch, inherited, supplied.parent, inheritedOf);
+  checkRememberedIds(localSearch, inherited, inheritedOf);
 
   const fragments: string[] = [];
 
