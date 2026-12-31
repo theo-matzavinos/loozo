@@ -70,7 +70,7 @@ mock.module("chokidar", {
 mock.module(new URL("../dist/generation/run.js", import.meta.url).href, {
   exports: {
     createCompilerState: () => ({}),
-    runGeneration(workspace, options, isStopped, label, compiler) {
+    runGeneration(workspace, options, { stopped: isStopped, label, compiler }) {
       const { promise, resolve, reject } = Promise.withResolvers();
       const pass = {
         workspace,

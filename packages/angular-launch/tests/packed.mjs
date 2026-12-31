@@ -182,7 +182,7 @@ const launchRoot=dirname(require.resolve('@loozo/angular-launch/package.json'));
 const {createCompilerState,runGeneration}=await import(pathToFileURL(launchRoot+'/generation/run.js').href);
 // One compiler state for both runs, so the second one is a warm pass on the installed router.
 const compiler=createCompilerState();
-const generate=(workspace,generationOptions,stopped=()=>false)=>runGeneration(workspace,generationOptions,stopped,'packed check',compiler);
+const generate=(workspace,generationOptions,stopped=()=>false)=>runGeneration(workspace,generationOptions,{stopped,label:'packed check',compiler});
 // The installed serve builder links against the installed router's seam, so an export it imports
 // that the router tarball lacks fails here.
 const serveBuilder=(await import(pathToFileURL(launchRoot+'/builders/serve.js').href)).default;
@@ -524,7 +524,7 @@ for (const match of guide.matchAll(/\\]\\(([^)\\s]+)\\)/g)) {
   }
 }
 assert.ok(guideLinks.length>0);
-await runGeneration(import.meta.dirname,{tsconfig:'tsconfig.json',scanDirectories:['src/routes'],outDirectory:'generated',tanstackQuery:true},()=>false,'packed check');
+await runGeneration(import.meta.dirname,{tsconfig:'tsconfig.json',scanDirectories:['src/routes'],outDirectory:'generated',tanstackQuery:true},{stopped:()=>false,label:'packed check'});
 const generated=await readFile(import.meta.dirname+'/src/routes/route.generated.ts','utf8');
 assert.ok(generated.includes('from "@loozo/angular-launch/tanstack-query";'));
 assert.ok(generated.includes('export type { routegen$type_Queries as Queries };'));

@@ -12,10 +12,8 @@ const options = {
 };
 const word = new Int32Array(new SharedArrayBuffer(4));
 
-await runGeneration(
-  workspace,
-  options,
-  () => {
+await runGeneration(workspace, options, {
+  stopped: () => {
     writeFileSync(ready, String(process.pid));
 
     const deadline = Date.now() + 60_000;
@@ -30,5 +28,5 @@ await runGeneration(
 
     return true;
   },
-  "lock test holder",
-);
+  label: "lock test holder",
+});

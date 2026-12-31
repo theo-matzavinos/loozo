@@ -734,11 +734,12 @@ function requireInside(application: string, file: string): void {
  * @param workspace - The absolute workspace root the builders pass (Architect's
  * `workspaceRoot`), which contains the application's `package.json`.
  * @param options - The generation options.
- * @param stopped - Called once after validation and after the current files were read and
+ * @param controls - Cancellation, lock label and optional compiler state for this run.
+ * @param controls.stopped - Called once after validation and after the current files were read and
  * compared, just before writing or, with `check`, reporting drift; returning `true` skips that
  * step and resolves.
- * @param label - What the run is, for another run's contention error.
- * @param compiler - Compiler state the serve builder reuses between its passes, which must run
+ * @param controls.label - What the run is, for another run's contention error.
+ * @param controls.compiler - Compiler state the serve builder reuses between its passes, which must run
  * one at a time; omitted for a cold run.
  * @returns Each non-source locale's text for every route word when `translateSegments` is on,
  * and `undefined` otherwise.
@@ -748,9 +749,11 @@ function requireInside(application: string, file: string): void {
 export async function runGeneration(
   workspace: string,
   options: GenerationOptions,
-  stopped: () => boolean,
-  label: string,
-  compiler?: GenerationCompilerState,
+  {
+    stopped,
+    label,
+    compiler,
+  }: { stopped: () => boolean; label: string; compiler?: GenerationCompilerState | undefined },
 ): Promise<LocaleWords | undefined> {
   // The built package root (dist/ in the workspace, the tarball root when installed).
   const root = fileURLToPath(new URL("../", import.meta.url));
@@ -776,7 +779,7 @@ export async function runGeneration(
   let words: LocaleWords | undefined;
 
   try {
-    words = await generateLocked(application, { launch, effect }, options, stopped, compiler);
+    words = await generateLocked(application, { launch, effect }, { options, stopped, compiler });
   } catch (error) {
     // The failed pass may have left partial state; the next one starts fresh.
     compiler?.discovery.clear();
@@ -804,9 +807,15 @@ export async function runGeneration(
 async function generateLocked(
   application: string,
   entries: { launch: string; effect: string },
-  options: GenerationOptions,
-  stopped: () => boolean,
-  compiler: GenerationCompilerState | undefined,
+  {
+    options,
+    stopped,
+    compiler,
+  }: {
+    options: GenerationOptions;
+    stopped: () => boolean;
+    compiler: GenerationCompilerState | undefined;
+  },
 ): Promise<LocaleWords | undefined> {
   const sources = await discoverLaunchRoutes(application, options, compiler?.discovery);
 

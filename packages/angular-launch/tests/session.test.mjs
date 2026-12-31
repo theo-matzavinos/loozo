@@ -8,7 +8,7 @@ import { createWarmSession } from "./fixtures/warm-session.mjs";
 
 // The builders call generation internally; this is the cold run they make.
 const generate = (workspace, generationOptions, stopped = () => false) =>
-  runGeneration(workspace, generationOptions, stopped, "session test");
+  runGeneration(workspace, generationOptions, { stopped, label: "session test" });
 
 const scratch = resolve(import.meta.dirname, "../../../examples/angular-launch/.scratch");
 const options = {
