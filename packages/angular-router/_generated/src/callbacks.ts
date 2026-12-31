@@ -470,7 +470,5 @@ function createUrlForPath(destination: DestinationRecord, params: Record<string,
     return parts;
   }
 
-  const anchor = serialize(metadata.branch?.anchor ?? []);
-
-  return branchPath(metadata.branch, anchor, serialize(metadata.segments), destination.id);
+  return branchPath(metadata, serialize, destination.id);
 }
