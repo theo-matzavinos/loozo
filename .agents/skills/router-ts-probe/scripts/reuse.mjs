@@ -23,7 +23,7 @@ const [core, ng, testing, routes, generated, facts, adapters, inputs] = await Pr
 ]);
 
 function page(path) {
-  const destination = routes.defineDestination(path, {}, path);
+  const destination = routes.defineDestination(path, {}, { id: path });
   const copy = routes.routeOf(routes.defineRoute, destination).resolve({ slug: () => path });
   const config = { path, ...facts.record(destination), ...adapters.callbacks(copy), children: [] };
 

@@ -2,7 +2,7 @@ import { numberParam } from "@loozo/angular-router";
 
 
 // A typed redirect into an order: for order 42, which is missing, the not-found page follows.
-/** This route's destination: an inert URL reference for createUrl, handle link/navigate, redirect targets and the active route's is/contains. */ const routegen$destination = routegen$defineDestination("old-order/$id", { params: { id: numberParam } }, "src/routes/old-order/$id/route.ts")
+/** This route's destination: an inert URL reference for createUrl, handle link/navigate, redirect targets and the active route's is/contains. */ const routegen$destination = routegen$defineDestination("old-order/$id", { params: { id: numberParam } }, { id: "src/routes/old-order/$id/route.ts" })
 
 
 

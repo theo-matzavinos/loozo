@@ -920,7 +920,7 @@ test("refetchOnMount is false while hydrating, then the client default, else tru
 // A route copy's handle members, as `injectRoute()` adds them: the copy carries generation's
 // data, and Launch's handle hook builds `remote` and `queries` from it on first read.
 function routeHandle(injector) {
-  const destination = defineDestination("todos", {}, "todos");
+  const destination = defineDestination("todos", {}, { id: "todos" });
   const copy = authoredRouteOf()(clientRoute, destination, undefined, {
     remote: {
       todos: {

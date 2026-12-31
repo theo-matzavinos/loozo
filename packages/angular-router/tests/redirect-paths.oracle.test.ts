@@ -680,12 +680,10 @@ const driver = judged<Plan>(
       targetFacts.params = targetParams;
     }
 
-    const end = defineDestination(
-      targetSegments.join("/") as never,
-      targetFacts as never,
-      "end",
-      plan.translated ? ["τέλος"] : undefined,
-    );
+    const end = defineDestination(targetSegments.join("/") as never, targetFacts as never, {
+      id: "end",
+      segments: plan.translated ? ["τέλος"] : undefined,
+    });
 
     // The source: go/$a…, below team/$t or at the root, then a catchall.
     const mapping: Record<string, string> = {};

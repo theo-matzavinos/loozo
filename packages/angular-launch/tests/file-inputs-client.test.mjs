@@ -36,7 +36,7 @@ function setup() {
     { provide: PendingTasks, useValue: { add: () => assert.fail("Unexpected stability task") } },
     { provide: QueryClient, useValue: queryClient },
   ]);
-  const destination = defineDestination("uploads", {}, "uploads");
+  const destination = defineDestination("uploads", {}, { id: "uploads" });
   const copy = authoredRouteOf()(clientRoute, destination, undefined, {
     remote: { uploads: { methods } },
   });

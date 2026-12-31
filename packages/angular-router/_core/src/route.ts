@@ -941,10 +941,9 @@ export function defineRoute(path: unknown, facts: unknown): AnyRoute {
  *
  * @param path - The literal local path, relative to the parent destination.
  * @param facts - Local codecs, parent destination and fragments.
- * @param id - The exact generated declaration identity.
- * @param segments - This build's text for each local static segment, in order, when the
- * application translates static segments. Types and `path` stay canonical; only the URL
- * metadata (and so URLs and Angular paths) reads this text.
+ * @param generated - The exact declaration ID and, for translated paths, this build's
+ * text for each local static segment in order. Only the URL metadata uses this text.
+ * Types and `path` stay canonical.
  * @returns A frozen empty object registered as a genuine destination.
  * @throws TypeError for invalid paths or URL facts, a parent that isn't a genuine destination,
  * or translated segments of the wrong count or that aren't valid static segments.
@@ -962,15 +961,13 @@ export function defineDestination<
 >(
   path: P & ValidPath<P>,
   facts: UrlFacts<P, TargetOf<ParentDestination>, Params, Search, F, Outlet, ParentDestination>,
-  id: Id,
-  segments?: readonly string[],
+  generated: { id: Id; segments?: readonly string[] },
 ): Destination<UrlTarget<P, TargetOf<ParentDestination>, Params, Search, F, Outlet>, Id>;
 
 export function defineDestination(
   path: unknown,
   value: unknown,
-  id: string,
-  segments?: unknown,
+  { id, segments }: { id: string; segments?: unknown },
 ): unknown {
   const { config: _config, ...url } = facts<Destination<AnyRoute>>(
     path,

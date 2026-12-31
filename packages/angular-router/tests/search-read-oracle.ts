@@ -1093,13 +1093,13 @@ export async function drive(plan: History, observe: Observe, subject: Subject): 
 
   const pathCodec = scripted("$id");
   const parent = subject.call(() =>
-    defineDestination("s", { search: search("parent") } as never, "s"),
+    defineDestination("s", { search: search("parent") } as never, { id: "s" }),
   );
   const child = subject.call(() =>
     defineDestination(
       "$id",
       { parent, params: { id: pathCodec }, search: search("child") } as never,
-      "s/$id",
+      { id: "s/$id" },
     ),
   );
 

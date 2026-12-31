@@ -3,7 +3,7 @@ import { destination as parent } from "../destination.generated.js";
 
 
 // The empty leaf at detail's anchor, guarded like home.
-/** This route's destination: an inert URL reference for createUrl, handle link/navigate, redirect targets and the active route's is/contains. */ const routegen$destination = routegen$defineDestination("", { parent }, "src/routes/products/+overview/route.ts")
+/** This route's destination: an inert URL reference for createUrl, handle link/navigate, redirect targets and the active route's is/contains. */ const routegen$destination = routegen$defineDestination("", { parent }, { id: "src/routes/products/+overview/route.ts" })
 
 ;
 import { defineDestination as routegen$defineDestination } from "@loozo/angular-router/_generated";

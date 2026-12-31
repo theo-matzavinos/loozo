@@ -245,13 +245,13 @@ await run(
   assert.throws(() => b.createUrl(local, { params: { id: 7 } }), TypeError);
   assert.equal(ac.defineRoute, a.defineRoute);
   // A destination is genuine only in its own physical package instance.
-  const localTarget = ac.defineDestination('local/$id', { params: { id: a.numberParam } }, 'local');
-  const foreignTarget = bc.defineDestination('foreign/$id', { params: { id: b.numberParam } }, 'foreign');
+  const localTarget = ac.defineDestination('local/$id', { params: { id: a.numberParam } }, { id: 'local' });
+  const foreignTarget = bc.defineDestination('foreign/$id', { params: { id: b.numberParam } }, { id: 'foreign' });
   assert.equal(a.createUrl(localTarget, { params: { id: 7 } }), '/local/7');
   assert.equal(b.createUrl(foreignTarget, { params: { id: 8 } }), '/foreign/8');
   assert.throws(() => a.createUrl(foreignTarget, { params: { id: 8 } }), { name: 'TypeError', message: /^Expected a genuine route or destination from this package instance$/ });
   assert.throws(() => b.createUrl(localTarget, { params: { id: 7 } }), { name: 'TypeError', message: /^Expected a genuine route or destination from this package instance$/ });
-  assert.throws(() => ac.defineDestination('child', { parent: foreignTarget }, 'child'), { name: 'TypeError', message: /^Expected a genuine destination$/ });
+  assert.throws(() => ac.defineDestination('child', { parent: foreignTarget }, { id: 'child' }), { name: 'TypeError', message: /^Expected a genuine destination$/ });
   assert.throws(() => ac.routeOf(a.defineRoute, foreignTarget), { name: 'TypeError', message: /^Expected a genuine destination$/ });
   assert.throws(() => ac.routeOf(b.defineRoute, localTarget), { name: 'TypeError', message: /^Expected a route factory$/ });
   const localAlias = a.defineRoute('alias/$id', { params: { id: a.numberParam } }).redirect({ to: localTarget, search: { mode: 'drop' }, fragment: { mode: 'drop' } });

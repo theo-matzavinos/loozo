@@ -448,7 +448,9 @@ oracleProperty({
 
     try {
       if (plan.declaration === "destination") {
-        route = defineDestination("s", { search: codecs } as never, "src/routes/s/route.ts");
+        route = defineDestination("s", { search: codecs } as never, {
+          id: "src/routes/s/route.ts",
+        });
       } else {
         route = defineRoute("s", { search: codecs } as never);
       }

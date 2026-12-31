@@ -104,7 +104,7 @@ interface Stage {
 const looseDestination = defineDestination as unknown as (
   path: string,
   facts: object,
-  id: string,
+  generated: { id: string },
 ) => object;
 const looseRouteOf = routeOf as unknown as (
   factory: unknown,
@@ -198,11 +198,9 @@ export function declareChain(
       own.search = search;
     }
 
-    const destination = looseDestination(
-      level.pathless ? "" : `l${index}/$p${index}`,
-      own,
-      `${prefix}${levelId(index)}`,
-    );
+    const destination = looseDestination(level.pathless ? "" : `l${index}/$p${index}`, own, {
+      id: `${prefix}${levelId(index)}`,
+    });
     const resolvers: Record<PropertyKey, unknown> = {};
     const made: PropertyKey[] = [];
 

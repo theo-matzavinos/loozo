@@ -146,14 +146,14 @@ class Tokens {
 const parentDestination = defineDestination(
   "p/$parent",
   { params: { parent: stringParam } },
-  "parent",
+  { id: "parent" },
 );
 const childDestination = defineDestination(
   "$id",
   { parent: parentDestination, params: { id: stringParam } },
-  "child",
+  { id: "child" },
 );
-const welcome = defineDestination("welcome", {}, "welcome");
+const welcome = defineDestination("welcome", {}, { id: "welcome" });
 
 function baseRoute(base: Base): object {
   switch (base) {

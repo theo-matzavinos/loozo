@@ -1022,13 +1022,13 @@ oracleProperty({
 // A parent destination and another at the same path, a child of the first, and a top-level one,
 // declared inside each run, so a mutant that breaks declaring them is observed by the law.
 function copyDestinations() {
-  const parent = defineDestination("p", {}, "p");
+  const parent = defineDestination("p", {}, { id: "p" });
 
   return {
     parent,
-    samePath: defineDestination("p", {}, "same-path"),
-    child: defineDestination("child", { parent }, "child"),
-    top: defineDestination("top", {}, "top"),
+    samePath: defineDestination("p", {}, { id: "same-path" }),
+    child: defineDestination("child", { parent }, { id: "child" }),
+    top: defineDestination("top", {}, { id: "top" }),
   };
 }
 

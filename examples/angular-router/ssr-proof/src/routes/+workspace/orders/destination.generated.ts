@@ -13,7 +13,7 @@ import { destination as workspace } from "../destination.generated.js";
 /** This route's destination: an inert URL reference for createUrl, handle link/navigate, redirect targets and the active route's is/contains. */ const routegen$destination = routegen$defineDestination("orders", {
   parent: workspace,
   search: { pageSize: retained(remembered(withFallback(numberParam, 20), "orders.pageSize")) },
-}, "src/routes/+workspace/orders/route.ts")
+}, { id: "src/routes/+workspace/orders/route.ts" })
 
 
 

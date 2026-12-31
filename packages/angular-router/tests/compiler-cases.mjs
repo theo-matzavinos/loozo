@@ -52,15 +52,15 @@ const notesDestination = defineDestination(
     search: { tag: arrayParam(stringParam), q: stringParam, page: withFallback(numberParam, 1) },
     fragments: ["summary", "top"],
   },
-  "notes",
+  { id: "notes" },
 );
 const home = defineRoute("", {});
-const homeDestination = defineDestination("", {}, "home");
+const homeDestination = defineDestination("", {}, { id: "home" });
 const chat = defineRoute("chat/$room", { outlet: "chat", params: { room: stringParam } });
 const chatDestination = defineDestination(
   "chat/$room",
   { outlet: "chat", params: { room: stringParam } },
-  "chat",
+  { id: "chat" },
 );
 const edit = defineRoute("edit", { parent: notes });
 declare const notesPage: Handle<typeof notes>;
@@ -358,7 +358,7 @@ for (const [label, type, parent, valid = '{ "00": C }'] of [
   refuse(
     `a destination search map with ${label} below ${parent}`,
     1,
-    `${codecs}const parent = defineDestination("", { search: ${ancestors[parent]} }, "parent");\ndefineDestination("item", { parent, search: ⟦codecs⟧ }, "item");`,
+    `${codecs}const parent = defineDestination("", { search: ${ancestors[parent]} }, { id: "parent" });\ndefineDestination("item", { parent, search: ⟦codecs⟧ }, { id: "item" });`,
     `null as unknown as ${valid}`,
     "assign",
   );
@@ -371,12 +371,12 @@ accept(
 declare const numbered: Record<number, C> & { 1: C };
 declare const patterned: Record<\`x\${string}\`, C> & { xq: C };
 declare const opaque: Record<number, C>;
-const parent = defineDestination("", { search: ${ancestors.owner} }, "parent");
+const parent = defineDestination("", { search: ${ancestors.owner} }, { id: "parent" });
 ${["numbered", "patterned", "opaque"]
   .map(
     (search) => `defineRoute("item", { parent: owner, search: ${search} });
 extended("item", { parent: owner, search: ${search} });
-defineDestination("item", { parent, search: ${search} }, "item");`,
+defineDestination("item", { parent, search: ${search} }, { id: "item" });`,
   )
   .join("\n")}`,
 );
@@ -389,7 +389,7 @@ const methods =
 const methodOwners = `type C = typeof stringParam;
 const methods = defineRoute("", { search: ${methods} });
 const below = defineRoute("m", { parent: methods });
-const parent = defineDestination("", { search: ${methods} }, "parent");
+const parent = defineDestination("", { search: ${methods} }, { id: "parent" });
 `;
 
 accept(
@@ -410,7 +410,7 @@ ${[
   .map(
     (search) => `defineRoute("item", { parent: methods, search: ${search} });
 extended("item", { parent: below, search: ${search} });
-defineDestination("item", { parent, search: ${search} }, "item");`,
+defineDestination("item", { parent, search: ${search} }, { id: "item" });`,
   )
   .join("\n")}`,
 );
@@ -451,7 +451,7 @@ for (const [label, type, valid] of [
   reject(
     `a destination search map with ${label} below methods`,
     1,
-    `${codecs}defineDestination("item", { parent, search: ⟦codecs⟧ }, "item");`,
+    `${codecs}defineDestination("item", { parent, search: ⟦codecs⟧ }, { id: "item" });`,
     `null as unknown as ${valid}`,
     "assign",
   );
@@ -1289,7 +1289,7 @@ function operations(type) {
 for (const [label, shape] of shapes) {
   const type = dataType(shape);
   const route = `const route = defineRoute("p", {}).resolve({ v: ${callback(shape)} });
-const destination = defineDestination("p", {}, "p");
+const destination = defineDestination("p", {}, { id: "p" });
 declare const page: Handle<typeof route>;
 declare const tree: ActiveRoute<{ p: { schema: RouteSchema<typeof route> }; home: { schema: RouteSchema<typeof home> } }>;
 `;
@@ -1352,7 +1352,7 @@ accept(
   `const root = defineRoute("r", {}).resolve({ a: async () => of(1) });
 const layout = defineRoute("", { parent: root });
 const leaf = defineRoute("l", { parent: layout }).resolve({ c: () => "c" });
-const destination = defineDestination("l", {}, "leaf");
+const destination = defineDestination("l", {}, { id: "leaf" });
 declare const tree: ActiveRoute<{ leaf: { schema: RouteSchema<typeof leaf> }; home: { schema: RouteSchema<typeof home> } }>;
 if (tree.is(destination)) {
   exact<Equal<Flat<ReturnType<typeof tree.data>>, { readonly a: Observable<number>; readonly c: string }>>();
@@ -1558,7 +1558,7 @@ const choices = [
   {
     label: "an optional resolver on a route copy",
     setup:
-      'const topPlace = defineDestination("top", {}, "top");\nconst childPlace = defineDestination("child", { parent: topPlace }, "child");\nconst top = routeOf(defineRoute, topPlace).resolve({ score: () => 1 });\n',
+      'const topPlace = defineDestination("top", {}, { id: "top" });\nconst childPlace = defineDestination("child", { parent: topPlace }, { id: "child" });\nconst top = routeOf(defineRoute, topPlace).resolve({ score: () => 1 });\n',
     declaration: `routeOf(defineRoute, childPlace, top).resolve(${optionalScore})`,
     expected: either,
     ops: scoreEither,
@@ -2577,7 +2577,7 @@ const numeric: Record<number, () => string> = { 1: () => "one" };
 
 for (const { label, setup, declaration, expected, ops } of choices) {
   const route = `${setup}const child = ${declaration};
-const destination = defineDestination("child", {}, "child");
+const destination = defineDestination("child", {}, { id: "child" });
 declare const page: Handle<typeof child>;
 declare const tree: ActiveRoute<{ child: { schema: RouteSchema<typeof child> }; home: { schema: RouteSchema<typeof home> } }>;
 `;
@@ -2634,7 +2634,7 @@ accept(
   "narrowed params, search and an inherited key",
   2,
   `const child = defineRoute("c/$rest[]", { parent: owner, params: { rest: numberParam } });
-const destination = defineDestination("c/$rest[]", { params: { rest: numberParam } }, "child");
+const destination = defineDestination("c/$rest[]", { params: { rest: numberParam } }, { id: "child" });
 declare const tree: ActiveRoute<{ child: { schema: RouteSchema<typeof child> }; home: { schema: RouteSchema<typeof home> } }>;
 if (tree.is(destination)) {
   exact<Equal<Flat<ReturnType<typeof tree.params>>, { readonly rest: readonly number[] }>>();

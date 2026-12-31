@@ -1116,7 +1116,7 @@ interface Stage {
 const looseDestination = defineDestination as unknown as (
   path: string,
   facts: object,
-  id: string,
+  generated: { id: string },
 ) => object;
 const looseRouteOf = routeOf as unknown as (
   factory: unknown,
@@ -1210,7 +1210,9 @@ async function drive(plan: Plan, observe: Observe, subject: Subject): Promise<vo
     ...(plan.parentParam ? { params: { z: codec("z", true) } } : {}),
     ...(inherited.length > 0 ? { search: search(inherited) } : {}),
   };
-  const parent = subject.call(() => looseDestination(parentPath, parentFacts, `${id}-parent`));
+  const parent = subject.call(() =>
+    looseDestination(parentPath, parentFacts, { id: `${id}-parent` }),
+  );
   const names = new Set(
     plan.tokens.flatMap((token) => (token.kind === "scalar" ? [token.name] : [])),
   );
@@ -1230,7 +1232,7 @@ async function drive(plan: Plan, observe: Observe, subject: Subject): Promise<vo
     ...(names.size > 0 || "rest" in params ? { params } : {}),
     ...(own.length > 0 ? { search: search(own) } : {}),
   };
-  const destination = subject.call(() => looseDestination(pathText, facts, id));
+  const destination = subject.call(() => looseDestination(pathText, facts, { id }));
 
   // The extension: its input logs the chain it is given and the injected value.
   const contribution = { contribution: true };

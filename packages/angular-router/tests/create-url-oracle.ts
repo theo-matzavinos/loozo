@@ -777,11 +777,11 @@ export function driver(plan: Plan, observe: (checkpoint: string, value: unknown)
   try {
     parent =
       plan.parent &&
-      defineDestination(plan.parent.path as never, facts(plan.parent) as never, anchorId);
+      defineDestination(plan.parent.path as never, facts(plan.parent) as never, { id: anchorId });
     child = defineDestination(
       plan.child.path as never,
       { ...facts(plan.child), ...(parent ? { parent } : {}) } as never,
-      plan.id,
+      { id: plan.id },
     );
     target = targetOf(plan, parent, child);
   } catch (error) {

@@ -773,13 +773,13 @@ function build(plan: Plan, calls: Calls): Built {
 
     stage = defineRoute(sourcePath as never, sourceFacts as never) as never;
   } else {
-    const team = defineDestination("team/$p", { params: { p: sourceText } }, "team");
+    const team = defineDestination("team/$p", { params: { p: sourceText } }, { id: "team" });
 
     if (plan.source.parent) {
       sourceFacts.parent = team;
     }
 
-    const destination = defineDestination(sourcePath as never, sourceFacts as never, "old");
+    const destination = defineDestination(sourcePath as never, sourceFacts as never, { id: "old" });
 
     if (plan.source.parent) {
       stage = routeOf(defineRoute, destination as never, routeOf(defineRoute, team)) as never;
@@ -810,18 +810,16 @@ function build(plan: Plan, calls: Calls): Built {
   }
 
   if (plan.target.parent) {
-    targetFacts.parent = defineDestination("org/$p", { params: { p: targetText } }, "org");
+    targetFacts.parent = defineDestination("org/$p", { params: { p: targetText } }, { id: "org" });
   }
 
   if (plan.target.fragments) {
     targetFacts.fragments = ["summary", "top"];
   }
 
-  const target = defineDestination(
-    pathOf("new", plan.target.keys) as never,
-    targetFacts as never,
-    "new",
-  );
+  const target = defineDestination(pathOf("new", plan.target.keys) as never, targetFacts as never, {
+    id: "new",
+  });
 
   labels.set(target, "target");
 

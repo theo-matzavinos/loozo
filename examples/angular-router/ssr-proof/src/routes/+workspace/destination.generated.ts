@@ -7,7 +7,7 @@ import { enumParam, remembered, retained, stringParam } from "@loozo/angular-rou
     workspace: retained(stringParam),
     density: remembered(enumParam(["comfortable", "compact"]), "workspace.density"),
   },
-}, "src/routes/+workspace/route.ts");
+}, { id: "src/routes/+workspace/route.ts" });
 import { defineDestination as routegen$defineDestination } from "@loozo/angular-router/_generated";
 export { routegen$destination as destination };
 // @loozo/angular-router routegen: owned destination.generated.ts

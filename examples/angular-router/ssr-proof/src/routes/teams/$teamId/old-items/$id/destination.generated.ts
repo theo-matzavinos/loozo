@@ -6,7 +6,7 @@ import { destination as team } from "../../destination.generated.js";
   parent: team,
   params: { id: numberParam },
   fragments: ["old"],
-}, "src/routes/teams/$teamId/old-items/$id/route.ts")
+}, { id: "src/routes/teams/$teamId/old-items/$id/route.ts" })
 
 
 

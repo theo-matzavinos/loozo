@@ -7,7 +7,7 @@ import { enumParam, remembered } from "@loozo/angular-router";
     sort: enumParam(["name", "price"]),
     view: remembered(enumParam(["grid", "table"]), "products.view"),
   },
-}, "src/routes/products/route.ts");
+}, { id: "src/routes/products/route.ts" });
 import { defineDestination as routegen$defineDestination } from "@loozo/angular-router/_generated";
 export { routegen$destination as destination };
 // @loozo/angular-router routegen: owned destination.generated.ts

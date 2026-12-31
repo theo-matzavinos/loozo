@@ -2,7 +2,7 @@
 
 
 // A typed redirect into the orders page without its remembered key: a restore follows.
-/** This route's destination: an inert URL reference for createUrl, handle link/navigate, redirect targets and the active route's is/contains. */ const routegen$destination = routegen$defineDestination("old-orders", {}, "src/routes/old-orders/route.ts")
+/** This route's destination: an inert URL reference for createUrl, handle link/navigate, redirect targets and the active route's is/contains. */ const routegen$destination = routegen$defineDestination("old-orders", {}, { id: "src/routes/old-orders/route.ts" })
 
 
 

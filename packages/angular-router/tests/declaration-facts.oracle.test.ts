@@ -881,11 +881,13 @@ function rememberedDriver(
       parent =
         plan.via === "route"
           ? declare(path, facts)
-          : (defineDestination as unknown as (p: string, f: object, id: string) => object)(
-              path,
-              facts,
-              level,
-            );
+          : (
+              defineDestination as unknown as (
+                p: string,
+                f: object,
+                generated: { id: string },
+              ) => object
+            )(path, facts, { id: level });
     } catch (error) {
       observe("outcome", {
         refused: level,

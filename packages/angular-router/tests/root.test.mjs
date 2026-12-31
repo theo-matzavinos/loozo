@@ -255,7 +255,7 @@ test("arrayParam keys write one pair per element and nothing for an empty list",
     search: { tag: arrayParam(stringParam), q: stringParam, n: arrayParam(numberParam) },
   };
   const list = defineRoute("articles", listFacts);
-  const listDestination = defineDestination("articles", listFacts, "articles");
+  const listDestination = defineDestination("articles", listFacts, { id: "articles" });
 
   assert.equal(
     createUrl(list, { search: { tag: ["c", "a", "a"], q: "s", n: [2, 1] } }),
@@ -378,7 +378,7 @@ test("redirect declaration validates shape and remains inert for source URL crea
     search: { q: stringParam },
     fragments: ["summary"],
   };
-  const target = defineDestination("new/$parts[]", targetFacts, "new");
+  const target = defineDestination("new/$parts[]", targetFacts, { id: "new" });
   const redirect = {
     to: target,
     params: { parts: "packed" },
@@ -466,7 +466,7 @@ test("an undefined search value omits the key; codec values stay opaque", () => 
   };
   const target = defineRoute("target", { search: { q: sentinel, box } });
   const alias = defineRoute("alias", {}).redirect({
-    to: defineDestination("target", { search: { q: sentinel, box } }, "target"),
+    to: defineDestination("target", { search: { q: sentinel, box } }, { id: "target" }),
     search: { mode: "replace", values: { q: undefined, box: opaque } },
     fragment: { mode: "drop" },
   });
@@ -742,7 +742,7 @@ test("callback inputs reject extension members that shadow params or search", as
     input: () => ({ params: { forged: true } }),
     handle: () => ({}),
   });
-  const destination = defineDestination("shadow", {}, "shadow");
+  const destination = defineDestination("shadow", {}, { id: "shadow" });
   const route = routeOf(shadowing, destination).resolve({ value: () => 1 });
   const snapshot = {
     routeConfig: { ...record(destination) },
@@ -848,7 +848,7 @@ test("a destination validates URL facts like defineRoute and evaluates no codec"
   const org = defineDestination(
     "orgs/$orgId",
     { params: { orgId: throwing }, search: { tab: throwing }, fragments: ["top"] },
-    "src/routes/orgs/$orgId/route.ts",
+    { id: "src/routes/orgs/$orgId/route.ts" },
   );
 
   assert.deepEqual(Reflect.ownKeys(org), []);
@@ -859,24 +859,27 @@ test("a destination validates URL facts like defineRoute and evaluates no codec"
 
   // Same validation as defineRoute.
   assert.throws(
-    () => defineDestination("$orgId", { parent: org, params: { orgId: numberParam } }, "x"),
+    () => defineDestination("$orgId", { parent: org, params: { orgId: numberParam } }, { id: "x" }),
     /Inherited param already owned: orgId/,
   );
   assert.throws(
-    () => defineDestination("x", { parent: org, search: { tab: stringParam } }, "x"),
+    () => defineDestination("x", { parent: org, search: { tab: stringParam } }, { id: "x" }),
     /Inherited search already owned: tab/,
   );
-  assert.throws(() => defineDestination("x", { title: "t" }, "x"), /Unknown URL facts key: title/);
-  assert.throws(() => defineDestination("$id", {}, "x"), TypeError);
   assert.throws(
-    () => defineDestination("$id", { params: { id: withFallback(numberParam, 1) } }, "x"),
+    () => defineDestination("x", { title: "t" }, { id: "x" }),
+    /Unknown URL facts key: title/,
+  );
+  assert.throws(() => defineDestination("$id", {}, { id: "x" }), TypeError);
+  assert.throws(
+    () => defineDestination("$id", { params: { id: withFallback(numberParam, 1) } }, { id: "x" }),
     /withFallback codecs are search-only/,
   );
 
-  const docs = defineDestination("docs/$rest[]", { params: { rest: stringParam } }, "docs");
+  const docs = defineDestination("docs/$rest[]", { params: { rest: stringParam } }, { id: "docs" });
 
   assert.throws(
-    () => defineDestination("x", { parent: docs }, "x"),
+    () => defineDestination("x", { parent: docs }, { id: "x" }),
     /Catchall declarations cannot have children/,
   );
 
@@ -888,7 +891,7 @@ test("a destination validates URL facts like defineRoute and evaluates no codec"
 
   for (const parent of [route, { ...org }, Object.create(org), {}, null]) {
     assert.throws(
-      () => defineDestination("x", { parent }, "x"),
+      () => defineDestination("x", { parent }, { id: "x" }),
       /^TypeError: Expected a genuine destination$/,
     );
   }
@@ -923,7 +926,7 @@ test("a destination, its route copy and the inline declaration create the same U
   ];
 
   for (const [path, facts, values] of cases) {
-    const destination = defineDestination(path, facts, path);
+    const destination = defineDestination(path, facts, { id: path });
     const copy = routeOf(defineRoute, destination).title("copy");
     const expected = createUrl(defineRoute(path, facts), values);
 
@@ -935,13 +938,13 @@ test("a destination, its route copy and the inline declaration create the same U
   const team = defineDestination(
     "teams/$teamId",
     { params: { teamId: numberParam }, search: { q: stringParam } },
-    "team",
+    { id: "team" },
   );
-  const layout = defineDestination("", { parent: team }, "layout");
+  const layout = defineDestination("", { parent: team }, { id: "layout" });
   const item = defineDestination(
     "items/$id",
     { parent: layout, params: { id: numberParam }, search: { score: numberParam } },
-    "item",
+    { id: "item" },
   );
 
   assert.equal(
@@ -978,8 +981,7 @@ test("a destination, its route copy and the inline declaration create the same U
     const product = defineDestination(
       "products/$id",
       { params: { id: numberParam } },
-      "src/routes/products/$id/route.ts",
-      ["produkte"],
+      { id: "src/routes/products/$id/route.ts", segments: ["produkte"] },
     );
     const copy = routeOf(defineRoute, product);
 
@@ -992,8 +994,7 @@ test("a destination, its route copy and the inline declaration create the same U
     const reviews = defineDestination(
       "reviews/all/$page",
       { parent: product, params: { page: numberParam } },
-      "src/routes/products/$id/reviews/route.ts",
-      ["bewertungen", "alle"],
+      { id: "src/routes/products/$id/reviews/route.ts", segments: ["bewertungen", "alle"] },
     );
 
     assert.equal(
@@ -1004,9 +1005,11 @@ test("a destination, its route copy and the inline declaration create the same U
     assert.equal(nativePath(reviews), "bewertungen/alle/:page");
     assert.equal(effectivePath(reviews), "produkte/:id/bewertungen/alle/:page");
 
-    const docs = defineDestination("docs/$parts[]", { params: { parts: stringParam } }, "docs", [
-      "dokumente",
-    ]);
+    const docs = defineDestination(
+      "docs/$parts[]",
+      { params: { parts: stringParam } },
+      { id: "docs", segments: ["dokumente"] },
+    );
 
     assert.equal(nativePath(docs), "dokumente/**");
     assert.equal(root.serverRoutePath(docs), "dokumente/**");
@@ -1015,7 +1018,12 @@ test("a destination, its route copy and the inline declaration create the same U
     // Each translation must be one valid static segment, and there must be one per static segment.
     for (const text of ["", ".", "..", "*", "**", ":x", "$x", "a/b", "\uD800", 7]) {
       assert.throws(
-        () => defineDestination("products/$id", { params: { id: numberParam } }, "bad", [text]),
+        () =>
+          defineDestination(
+            "products/$id",
+            { params: { id: numberParam } },
+            { id: "bad", segments: [text] },
+          ),
         new TypeError(
           `Translated segment 1 of bad is not a valid static segment: ${JSON.stringify(text)}`,
         ),
@@ -1024,29 +1032,47 @@ test("a destination, its route copy and the inline declaration create the same U
 
     for (const segments of [[], ["a", "b"], "produkte"]) {
       assert.throws(
-        () => defineDestination("products/$id", { params: { id: numberParam } }, "bad", segments),
+        () =>
+          defineDestination(
+            "products/$id",
+            { params: { id: numberParam } },
+            { id: "bad", segments },
+          ),
         new TypeError("Translated segments of bad must list 1 static segments"),
       );
     }
 
     assert.throws(
-      () => defineDestination("$id", { params: { id: numberParam } }, "bad", ["x"]),
+      () =>
+        defineDestination("$id", { params: { id: numberParam } }, { id: "bad", segments: ["x"] }),
       new TypeError("Translated segments of bad must list 0 static segments"),
     );
 
     // Omitted, a destination is exactly what it was.
-    const plain = defineDestination("products/$id", { params: { id: numberParam } }, "plain");
+    const plain = defineDestination(
+      "products/$id",
+      { params: { id: numberParam } },
+      { id: "plain" },
+    );
 
     assert.equal(createUrl(plain, { params: { id: 1 } }), "/products/1");
     assert.equal(nativePath(plain), "products/:id");
   });
 
   test("serverRoutePath gives a destination's effective Angular pattern", () => {
-    const home = defineDestination("", {}, "home");
-    const team = defineDestination("teams/$teamId", { params: { teamId: numberParam } }, "team");
-    const layout = defineDestination("", { parent: team }, "layout");
-    const members = defineDestination("members", { parent: layout }, "members");
-    const missing = defineDestination("$segments[]", { params: { segments: stringParam } }, "all");
+    const home = defineDestination("", {}, { id: "home" });
+    const team = defineDestination(
+      "teams/$teamId",
+      { params: { teamId: numberParam } },
+      { id: "team" },
+    );
+    const layout = defineDestination("", { parent: team }, { id: "layout" });
+    const members = defineDestination("members", { parent: layout }, { id: "members" });
+    const missing = defineDestination(
+      "$segments[]",
+      { params: { segments: stringParam } },
+      { id: "all" },
+    );
 
     assert.equal(root.serverRoutePath(home), "");
     assert.equal(root.serverRoutePath(team), "teams/:teamId");
@@ -1074,7 +1100,7 @@ test("routeOf builds a route copy from its destination and its parent's copy", (
   const team = defineDestination(
     "teams/$teamId",
     { params: { teamId: counted }, search: { view: stringParam } },
-    "team",
+    { id: "team" },
   );
   const item = defineDestination(
     "items/$id",
@@ -1084,7 +1110,7 @@ test("routeOf builds a route copy from its destination and its parent's copy", (
       search: { sort: stringParam },
       fragments: ["overview", "detail"],
     },
-    "item",
+    { id: "item" },
   );
   const teamCopy = routeOf(defineRoute, team).resolve({ team: () => 1 });
   const itemStart = routeOf(defineRoute, item, teamCopy);
@@ -1123,7 +1149,7 @@ test("routeOf builds a route copy from its destination and its parent's copy", (
   // A copy is a route, not a destination.
   assert.throws(() => destinationRecord(itemCopy), /^TypeError: Expected a genuine destination$/);
   assert.throws(
-    () => defineDestination("x", { parent: itemCopy }, "x"),
+    () => defineDestination("x", { parent: itemCopy }, { id: "x" }),
     /^TypeError: Expected a genuine destination$/,
   );
   assert.throws(
@@ -1137,7 +1163,7 @@ test("routeOf builds a route copy from its destination and its parent's copy", (
   );
 
   // The parent must be the copy of the destination's parent.
-  const other = defineDestination("other", {}, "other");
+  const other = defineDestination("other", {}, { id: "other" });
   const otherCopy = routeOf(defineRoute, other);
 
   for (const parent of [
@@ -1176,9 +1202,9 @@ test("routeOf with an extension factory keeps contributed steps and ancestry", a
   const { defineRoute: extended } = await fixture();
   const context = () => ({ user: null });
   const remote = ({ query }) => ({ items: { list: query(() => []) } });
-  const parent = defineDestination("parent", {}, "parent");
-  const child = defineDestination("child", { parent }, "child");
-  const leaf = defineDestination("leaf", { parent: child }, "leaf");
+  const parent = defineDestination("parent", {}, { id: "parent" });
+  const child = defineDestination("child", { parent }, { id: "child" });
+  const leaf = defineDestination("leaf", { parent: child }, { id: "leaf" });
   const parentCopy = routeOf(extended, parent).context(context);
   const childStart = routeOf(extended, child, parentCopy);
 
@@ -1207,9 +1233,9 @@ test("routeOf with an extension factory keeps contributed steps and ancestry", a
 
 test("authoredRouteOf copies end their chain with their own data and offer no contributed step", async () => {
   const { defineRoute: extended } = await fixture();
-  const parent = defineDestination("parent", {}, "parent");
-  const child = defineDestination("child", { parent }, "child");
-  const leaf = defineDestination("leaf", { parent: child }, "leaf");
+  const parent = defineDestination("parent", {}, { id: "parent" });
+  const child = defineDestination("child", { parent }, { id: "child" });
+  const leaf = defineDestination("leaf", { parent: child }, { id: "leaf" });
   const parentData = { remote: { session: ["current"] } };
   const childData = { remote: { todos: ["list"] } };
   const parentCopy = authoredRouteOf()(extended, parent, undefined, parentData);
@@ -1262,8 +1288,8 @@ test("a destination redirect snapshots its policies and its adapter reads the de
   const { Injector, runInInjectionContext } = await import("@angular/core");
   const { Router } = await import("@angular/router");
   const { redirect } = await import("@loozo/angular-router/_generated");
-  const org = defineDestination("orgs/$orgId", { params: { orgId: numberParam } }, "org");
-  const layout = defineDestination("", { parent: org }, "layout");
+  const org = defineDestination("orgs/$orgId", { params: { orgId: numberParam } }, { id: "org" });
+  const layout = defineDestination("", { parent: org }, { id: "layout" });
   const item = defineDestination(
     "items/$itemId",
     {
@@ -1272,12 +1298,12 @@ test("a destination redirect snapshots its policies and its adapter reads the de
       search: { q: numberParam },
       fragments: ["detail"],
     },
-    "item",
+    { id: "item" },
   );
   const old = defineDestination(
     "old/$orgId/$id",
     { params: { orgId: numberParam, id: numberParam } },
-    "old",
+    { id: "old" },
   );
   const oldCopy = routeOf(defineRoute, old).redirect({
     to: item,
@@ -1344,14 +1370,18 @@ test("generated callbacks and handles run on route copies without a route set", 
     },
     stringify: (value) => String(value),
   });
-  const org = defineDestination("orgs/$orgId", { params: { orgId: counted("orgId") } }, "org");
-  const layout = defineDestination("", { parent: org }, "layout");
+  const org = defineDestination(
+    "orgs/$orgId",
+    { params: { orgId: counted("orgId") } },
+    { id: "org" },
+  );
+  const layout = defineDestination("", { parent: org }, { id: "layout" });
   const item = defineDestination(
     "items/$itemId",
     { parent: layout, params: { itemId: counted("itemId") }, fragments: ["detail"] },
-    "item",
+    { id: "item" },
   );
-  const docs = defineDestination("docs/$rest[]", { params: { rest: stringParam } }, "docs");
+  const docs = defineDestination("docs/$rest[]", { params: { rest: stringParam } }, { id: "docs" });
   const seen = [];
   const orgCopy = routeOf(defineRoute, org)
     .canActivate([(inputs) => seen.push(["org", inputs])])
@@ -1479,7 +1509,7 @@ test("a parse that returns a rejecting thenable throws and leaves no unhandled r
     const destination = defineDestination(
       "s",
       { search: { q: { parse: values[process.argv[1]], stringify: String } } },
-      "s",
+      { id: "s" },
     );
     const copy = routeOf(defineRoute, destination).canActivate([(inputs) => inputs.search]);
     const root = { routeConfig: null, url: [], queryParamMap: { getAll: () => [] } };
@@ -1529,7 +1559,7 @@ test("injectRoute without the router names its route and no nearest record", asy
     runInInjectionContext,
     ɵINJECTOR_SCOPE: INJECTOR_SCOPE,
   } = await import("@angular/core");
-  const schedule = defineDestination("schedule", {}, "src/routes/schedule/route.ts");
+  const schedule = defineDestination("schedule", {}, { id: "src/routes/schedule/route.ts" });
   const copy = routeOf(defineRoute, schedule);
   // A root injector without router providers: what TestBed.createComponent gives a component
   // whose test configures no router.
@@ -1713,7 +1743,7 @@ test("one route and its ancestors can't remember two keys under one id", () => {
   const workspaceDestination = defineDestination(
     "",
     { search: { density: remembered(stringParam, "density") } },
-    "remember-workspace",
+    { id: "remember-workspace" },
   );
 
   assert.throws(
@@ -1721,7 +1751,7 @@ test("one route and its ancestors can't remember two keys under one id", () => {
       defineDestination(
         "orders",
         { parent: workspaceDestination, search: { size: remembered(numberParam, "density") } },
-        "remember-orders",
+        { id: "remember-orders" },
       ),
     {
       name: "TypeError",
@@ -1762,13 +1792,13 @@ test("primary resolvers and titles call the restore gate first; branches and sta
   const owner = defineDestination(
     "orders",
     { search: { pageSize: remembered(withFallback(numberParam, 20), "orders.pageSize") } },
-    "gate-orders",
+    { id: "gate-orders" },
   );
-  const plain = defineDestination("plain", {}, "gate-plain");
+  const plain = defineDestination("plain", {}, { id: "gate-plain" });
   const branch = defineDestination(
     "item/$id",
     { params: { id: numberParam }, outlet: "detail" },
-    "gate-branch",
+    { id: "gate-branch" },
   );
   const symbol = Symbol("authored");
   const calls = [];
@@ -1849,26 +1879,26 @@ test("link and navigate copy an omitted retained key from the current URL inside
         plain: stringParam,
       },
     },
-    "retain-workspace",
+    { id: "retain-workspace" },
   );
   const orders = defineDestination(
     "orders",
     { parent: workspace, fragments: ["top"] },
-    "retain-orders",
+    { id: "retain-orders" },
   );
   const order = defineDestination(
     "orders/$id",
     { parent: workspace, params: { id: numberParam }, search: { tab: retained(stringParam) } },
-    "retain-order",
+    { id: "retain-order" },
   );
-  const login = defineDestination("login", {}, "retain-login");
+  const login = defineDestination("login", {}, { id: "retain-login" });
   // An unrelated owner of a same-named retained key.
   const other = defineDestination(
     "other",
     { search: { workspace: retained(stringParam) } },
-    "retain-other",
+    { id: "retain-other" },
   );
-  const otherChild = defineDestination("child", { parent: other }, "retain-other-child");
+  const otherChild = defineDestination("child", { parent: other }, { id: "retain-other-child" });
   let state = {
     tree: serializer.parse("/orders?workspace=acme&tags=a&tags=b&page=3&plain=p"),
     owners: new Set([orders, workspace]),
@@ -1958,9 +1988,9 @@ test("link and navigate copy an omitted retained key from the current URL inside
         view: retained(stringParam),
       },
     },
-    "retain-board",
+    { id: "retain-board" },
   );
-  const card = defineDestination("card", { parent: board }, "retain-board-card");
+  const card = defineDestination("card", { parent: board }, { id: "retain-board-card" });
   const boardPage = createDestinationHandle(board, undefined, router, view, () => state);
 
   state = { tree: serializer.parse("/board?lanes=a&lanes=b&view=v"), owners: new Set([board]) };
@@ -2028,7 +2058,7 @@ test("link and navigate copy an omitted retained key from the current URL inside
   const counter = defineDestination(
     "counter/$id",
     { parent: workspace, params: { id: countedId } },
-    "retain-counter",
+    { id: "retain-counter" },
   );
   let gets = 0;
   const search = {
@@ -2055,7 +2085,7 @@ test("link and navigate copy an omitted retained key from the current URL inside
   const odd = defineDestination(
     "odd",
     { parent: workspace, search: { "\uD800": stringParam } },
-    "retain-odd",
+    { id: "retain-odd" },
   );
 
   assert.equal(createUrl(odd, {}), "/odd");
@@ -2068,8 +2098,8 @@ test("extension record stamps carry the copy's runtime and chain, and handle mem
   const { addMembers, extension, recordExtension } =
     await import("@loozo/angular-router/_generated");
   const { defineRoute: extended } = await fixture();
-  const parent = defineDestination("parent", {}, "parent");
-  const child = defineDestination("child", { parent }, "child");
+  const parent = defineDestination("parent", {}, { id: "parent" });
+  const child = defineDestination("child", { parent }, { id: "child" });
   const parentCopy = authoredRouteOf()(extended, parent, undefined, { remote: { a: ["b"] } });
   const slot = routeMetadata(parentCopy).extension;
   // Angular's shallow record copies keep own enumerable symbols.
@@ -2179,39 +2209,43 @@ test("outlet facts: names, nesting, paths and primary-owned query and fragment",
 
 test("branch destinations: their own URL below the anchor, params only, a nonempty group", async () => {
   const { serverRoutePath } = root;
-  const products = defineDestination("products", { search: { sort: stringParam } }, "products");
+  const products = defineDestination(
+    "products",
+    { search: { sort: stringParam } },
+    { id: "products" },
+  );
   const item = defineDestination(
     "item/$id",
     { parent: products, outlet: "detail", params: { id: numberParam } },
-    "item",
+    { id: "item" },
   );
-  const panel = defineDestination("panel", { parent: products, outlet: "detail" }, "panel");
+  const panel = defineDestination("panel", { parent: products, outlet: "detail" }, { id: "panel" });
   const panelRest = defineDestination(
     "$rest[]",
     { parent: panel, params: { rest: stringParam } },
-    "panelRest",
+    { id: "panelRest" },
   );
   const chat = defineDestination(
     "chat/$id",
     { outlet: "chat", params: { id: numberParam } },
-    "chat",
+    { id: "chat" },
   );
   const chatRest = defineDestination(
     "$rest[]",
     { outlet: "chat", params: { rest: stringParam } },
-    "chatRest",
+    { id: "chatRest" },
   );
   const nestedRest = defineDestination(
     "$rest[]",
     { parent: products, outlet: "detail", params: { rest: stringParam } },
-    "nestedRest",
+    { id: "nestedRest" },
   );
   const files = defineDestination(
     "files/$rest[]",
     { outlet: "chat", params: { rest: stringParam } },
-    "files",
+    { id: "files" },
   );
-  const odd = defineDestination("a(b)", { outlet: "chat" }, "odd");
+  const odd = defineDestination("a(b)", { outlet: "chat" }, { id: "odd" });
 
   assert.equal(createUrl(chat, { params: { id: 7 } }), "/(chat:chat/7)");
   assert.equal(createUrl(item, { params: { id: 3 } }), "/products/(detail:item/3)");
@@ -2258,14 +2292,17 @@ test("branch destinations: their own URL below the anchor, params only, a nonemp
 
   // A translated build: the anchor is the parent's translated text, translated once, and a
   // descendant inherits it unchanged.
-  const produits = defineDestination("products", {}, "produits", ["produits"]);
+  const produits = defineDestination("products", {}, { id: "produits", segments: ["produits"] });
   const article = defineDestination(
     "item/$id",
     { parent: produits, outlet: "detail", params: { id: numberParam } },
-    "article",
-    ["artikel"],
+    { id: "article", segments: ["artikel"] },
   );
-  const specs = defineDestination("specs", { parent: article }, "specs", ["details"]);
+  const specs = defineDestination(
+    "specs",
+    { parent: article },
+    { id: "specs", segments: ["details"] },
+  );
 
   assert.deepEqual(destinationRecord(article).url.branch.anchor, [
     { kind: "static", text: "produits", canonical: "products" },
@@ -2286,16 +2323,20 @@ test("branch redirects replace the URL with the destination's and keep their que
   const injector = Injector.create({
     providers: [{ provide: Router, useValue: { parseUrl: (url) => serializer.parse(url) } }],
   });
-  const products = defineDestination("products", { search: { sort: stringParam } }, "products");
+  const products = defineDestination(
+    "products",
+    { search: { sort: stringParam } },
+    { id: "products" },
+  );
   const item = defineDestination(
     "item/$id",
     { parent: products, outlet: "detail", params: { id: numberParam } },
-    "item",
+    { id: "item" },
   );
   const chatRest = defineDestination(
     "$rest[]",
     { outlet: "chat", params: { rest: stringParam } },
-    "chatRest",
+    { id: "chatRest" },
   );
   const snapshot = {
     url: [{ path: "old-item" }, { path: "3" }],
@@ -2305,7 +2346,11 @@ test("branch redirects replace the URL with the destination's and keep their que
   const run = (search) => {
     const source = routeOf(
       defineRoute,
-      defineDestination("old-item/$id", { params: { id: numberParam } }, `old-${search.mode}`),
+      defineDestination(
+        "old-item/$id",
+        { params: { id: numberParam } },
+        { id: `old-${search.mode}` },
+      ),
     ).redirect({
       to: item,
       search,
@@ -2328,12 +2373,12 @@ test("branch redirects replace the URL with the destination's and keep their que
   const chat = defineDestination(
     "chat/$id",
     { outlet: "chat", params: { id: numberParam } },
-    "chat",
+    { id: "chat" },
   );
   const intoChat = (config, policies) => {
     const source = routeOf(
       defineRoute,
-      defineDestination("old-chat/$id", { params: { id: numberParam } }, "old-chat"),
+      defineDestination("old-chat/$id", { params: { id: numberParam } }, { id: "old-chat" }),
     ).redirect({ to: chat, ...policies });
     const routerWith = Injector.create({
       providers: [
@@ -2384,7 +2429,7 @@ test("branch redirects replace the URL with the destination's and keep their que
 
   const empty = routeOf(
     defineRoute,
-    defineDestination("gone/$rest[]", { params: { rest: stringParam } }, "gone"),
+    defineDestination("gone/$rest[]", { params: { rest: stringParam } }, { id: "gone" }),
   ).redirect({
     to: chatRest,
     search: { mode: "drop" },
@@ -2407,7 +2452,7 @@ test("onlyAtEnd canMatch adapters refuse longer URLs before building any input",
   let parsed = 0;
   let called = 0;
   const counted = { parse: (raw) => ((parsed += 1), raw), stringify: (value) => value };
-  const home = defineDestination("", { search: { q: counted } }, "home");
+  const home = defineDestination("", { search: { q: counted } }, { id: "home" });
   const copy = routeOf(defineRoute, home).canMatch([
     () => {
       called += 1;
@@ -2497,7 +2542,7 @@ test("owned admits only the segments a group's claims fit, ahead of adapters tha
   let parsed = 0;
   let called = 0;
   const counted = { parse: (raw) => ((parsed += 1), raw), stringify: (value) => value };
-  const group = defineDestination("", { search: { q: counted } }, "group");
+  const group = defineDestination("", { search: { q: counted } }, { id: "group" });
   const copy = routeOf(defineRoute, group)
     .canMatch([
       () => {
@@ -2597,19 +2642,23 @@ test("handles close branches by metadata and take params only in a named outlet"
   let current = "/products/(list//detail:item/3)(chat:chat/7)?sort=price";
   const base = () => ({ tree: serializer.parse(current), owners: new Set() });
   const view = { params: null, search: null, data: null, title: null };
-  const products = defineDestination("products", { search: { sort: stringParam } }, "products");
-  const list = defineDestination("list", { parent: products }, "list");
+  const products = defineDestination(
+    "products",
+    { search: { sort: stringParam } },
+    { id: "products" },
+  );
+  const list = defineDestination("list", { parent: products }, { id: "list" });
   const item = defineDestination(
     "item/$id",
     { parent: products, outlet: "detail", params: { id: numberParam } },
-    "item",
+    { id: "item" },
   );
   const chat = defineDestination(
     "chat/$id",
     { outlet: "chat", params: { id: numberParam } },
-    "chat",
+    { id: "chat" },
   );
-  const settings = defineDestination("settings", { parent: chat }, "settings");
+  const settings = defineDestination("settings", { parent: chat }, { id: "settings" });
   const own = createDestinationHandle(chat, undefined, router, view, base);
   const nested = createDestinationHandle(settings, chat, router, view, base);
   const shell = createDestinationHandle(list, products, router, view, base);
@@ -2688,28 +2737,32 @@ test("handle writes reject a zero-segment group before navigating and take [] in
   };
   const base = () => ({ tree: serializer.parse("/products/list?sort=price"), owners: new Set() });
   const view = { params: null, search: null, data: null, title: null };
-  const products = defineDestination("products", { search: { sort: stringParam } }, "products");
-  const list = defineDestination("list", { parent: products }, "list");
+  const products = defineDestination(
+    "products",
+    { search: { sort: stringParam } },
+    { id: "products" },
+  );
+  const list = defineDestination("list", { parent: products }, { id: "list" });
   const chatRest = defineDestination(
     "$rest[]",
     { outlet: "chat", params: { rest: stringParam } },
-    "chatRest",
+    { id: "chatRest" },
   );
   const nestedRest = defineDestination(
     "$rest[]",
     { parent: products, outlet: "detail", params: { rest: stringParam } },
-    "nestedRest",
+    { id: "nestedRest" },
   );
-  const panel = defineDestination("panel", { parent: products, outlet: "detail" }, "panel");
+  const panel = defineDestination("panel", { parent: products, outlet: "detail" }, { id: "panel" });
   const panelRest = defineDestination(
     "$rest[]",
     { parent: panel, params: { rest: stringParam } },
-    "panelRest",
+    { id: "panelRest" },
   );
   const files = defineDestination(
     "files/$rest[]",
     { outlet: "chat", params: { rest: stringParam } },
-    "files",
+    { id: "files" },
   );
   const shell = createDestinationHandle(list, products, router, view, base);
   const empty = { params: { rest: [] } };
@@ -2784,10 +2837,10 @@ test("the navigation state reads the browser URL before the first success, the r
   const layout = defineDestination(
     "",
     { search: { workspace: root.retained(stringParam) } },
-    "state-layout",
+    { id: "state-layout" },
   );
-  const orders = defineDestination("orders", { parent: layout }, "state-orders");
-  const other = defineDestination("other", {}, "state-other");
+  const orders = defineDestination("orders", { parent: layout }, { id: "state-orders" });
+  const other = defineDestination("other", {}, { id: "state-other" });
   // A native wrapper between generated records, as a pathless group's emitted table has none.
   const snapshotOf = (...destinations) => {
     let child;
@@ -2893,8 +2946,7 @@ test("without a locale table, localeUrls checks its values and returns an empty 
   const product = defineDestination(
     "products/$productId",
     { params: { productId: numberParam } },
-    "no-table",
-    ["produkte"],
+    { id: "no-table", segments: ["produkte"] },
   );
   const urls = localeUrls(product, { params: { productId: 42 } });
 
