@@ -2199,7 +2199,7 @@ for (const errors of ["native", "Windows'"]) {
   });
 }
 
-test("route type bindings follow paths, so adding or removing a route changes only its own lines", async () => {
+test("route type bindings keep distinct names for colliding paths when unrelated routes change", async () => {
   const project = await filesystemProject();
   // The per-route imports and RouteTypes entries; the routes array nests records, and the
   // helper import lists what the remaining records need.
@@ -2239,7 +2239,7 @@ test("route type bindings follow paths, so adding or removing a route changes on
   assert.ok(before.includes("import type { route as route_old_items_route } from"));
   assert.ok(before.includes("import type { route as route_old_items_route_2 } from"));
 
-  // Every line that remains is unchanged: an addition only adds lines, a removal only removes them.
+  // Adding about and removing teams leave the surviving imports and type entries intact.
   function onlyAdded(from, to) {
     const lines = new Set(to.split("\n"));
 

@@ -68,8 +68,8 @@ export function emit(
   const taken = new Set<string>();
   const byId = [...declarations].sort((a, b) => a.id.localeCompare(b.id, "en"));
 
-  // Path-derived bindings, so adding or removing a declaration doesn't rename the others.
-  // Sanitized paths that collide take numeric suffixes in id order.
+  // Assign path-based names in id order, adding numeric suffixes to avoid collisions.
+  // Adding or removing a colliding path can rename an existing binding.
   for (const declaration of byId) {
     const local = relative(sources.roots[0], declaration.file).split(sep).join("/");
     const stem = local.slice(0, local.length - extname(local).length);
@@ -590,7 +590,7 @@ export const routes: Routes = [${top.map((declaration) => record(declaration, ro
   );
   routes.push("export type RouteTypes = {");
 
-  // One entry per line, so adding or removing a route changes only its own lines.
+  // Keep each RouteTypes entry on its own line.
   for (const declaration of primary) {
     const entry = [`schema: RouteSchema<typeof route_${names.get(declaration)}>`];
     const winner = winners.get(declaration);
