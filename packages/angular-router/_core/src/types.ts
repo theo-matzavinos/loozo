@@ -380,6 +380,7 @@ export type ActivationGuard<Params, Search> = (
  * @param partialSnapshot - Angular's native partial matching snapshot.
  * @returns A native guard result; false permits Angular's next candidate.
  */
+// oxlint-disable-next-line max-params -- Parsed inputs precede Angular's three CanMatchFn arguments.
 export type MatchingGuard<Params, Search> = (
   inputs: Inputs<Params, Search>,
   routeConfig: NativeRoute,
@@ -411,6 +412,7 @@ export type PathInputError = Error & {
  * @returns `false` to try Angular's next candidate, or a UrlTree/RedirectCommand
  * to redirect; `true` is rejected because the params are invalid.
  */
+// oxlint-disable-next-line max-params -- The path error precedes Angular's three CanMatchFn arguments.
 export type InvalidParamsHandler = (
   error: PathInputError,
   routeConfig: NativeRoute,

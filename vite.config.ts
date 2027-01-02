@@ -118,6 +118,10 @@ export default defineConfig({
     },
     overrides: [
       {
+        files: ["packages/angular-router/_core/src/types.ts"],
+        rules: { "max-params": ["error", 3] },
+      },
+      {
         files: [
           "packages/angular-launch/src/**/*.ts",
           "packages/angular-router/{src,_core/src,_generated/src,schematics}/**/*.ts",
