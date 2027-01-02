@@ -44,7 +44,7 @@ import {
   type TitleOf,
 } from "@loozo/angular-router/_core";
 import { injectNavigationState, type NavigationState } from "./base.js";
-import { compose, type Composition } from "./compose.js";
+import { compose } from "./compose.js";
 import { observeRecord, ownRecord, type RouteView } from "./handle.js";
 import { destinationOf } from "./inputs.js";
 import { retainedSearch } from "./retain.js";
@@ -530,23 +530,21 @@ export function createDestinationHandle<
   // Reads the current URL and its owners once: retention and composition share that read.
   function composed(target: Opened | { readonly close: Branch }): UrlTree {
     const state = current();
-    let input: Composition;
 
     if ("close" in target) {
-      input = target;
-    } else {
-      const retained = retainedSearch(target.destination, target.values, state);
-      let url: `/${string}` = target.url;
-
-      // The caller's values were read and stringified once, by serializeUrl; only copies are added.
-      if (retained) {
-        url = withSearch(target.search, url, retained);
-      }
-
-      input = { open: router.parseUrl(url) };
+      return compose(state.tree, target);
     }
 
-    return compose(state.tree, input);
+    const retained = retainedSearch(target.destination, target.values, state);
+    let url: `/${string}` = target.url;
+
+    // The caller's values were read and stringified once, by serializeUrl; only copies are added.
+    if (retained) {
+      url = withSearch(target.search, url, retained);
+    }
+
+    const open = router.parseUrl(url);
+    return compose(state.tree, { open });
   }
 
   function link(...args: unknown[]): UrlTree {
