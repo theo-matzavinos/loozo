@@ -96,7 +96,11 @@ function mayBeWithin(parent: string, child: string): boolean {
 // two could read differently refuses. So does a path that leaves the workspace, `from` included:
 // `../app/src` can lead back to `src`, which the comparisons here can't see without the
 // workspace's own name.
-function workspacePath(owner: Owner, label: string, value: string, from = "."): string {
+function workspacePath(
+  owner: Owner,
+  label: string,
+  { value, from = "." }: { value: string; from?: string | undefined },
+): string {
   if (!isRelativePosix(value)) {
     refuse(owner, `${label} (${value}) must be a workspace-relative path with forward slashes.`);
   }
@@ -190,9 +194,15 @@ export function checkTargetKeys(owner: Owner, tree: Tree): void {
 /** The application's build and serve targets, on builders this setup accepts. */
 export function selectProject(
   owner: Owner,
-  workspace: WorkspaceDefinition,
-  name: string,
-  accepted: { readonly application: readonly string[]; readonly serve: readonly string[] },
+  {
+    workspace,
+    name,
+    accepted,
+  }: {
+    workspace: WorkspaceDefinition;
+    name: string;
+    accepted: { readonly application: readonly string[]; readonly serve: readonly string[] };
+  },
 ): Selection {
   const project = workspace.projects.get(name);
 
@@ -239,7 +249,7 @@ export function selectProject(
     );
   }
 
-  checkServeReferences(owner, name, build, serve);
+  checkServeReferences(owner, name, { build, serve });
 
   return { name, project, build, serve };
 }
@@ -249,8 +259,7 @@ export function selectProject(
 function checkServeReferences(
   owner: Owner,
   name: string,
-  build: TargetDefinition,
-  serve: TargetDefinition,
+  { build, serve }: { build: TargetDefinition; serve: TargetDefinition },
 ): void {
   // Each run's reference: a configuration's own, or the base one it inherits. The default run is
   // the defaultConfiguration's, or the base alone when there's none.
@@ -335,14 +344,16 @@ function checkServeReferences(
 export function resolveLayout(
   owner: Owner,
   tree: Tree,
-  { name, project, build }: Selection,
-  defaultTsconfig: (appTsconfig: string) => string,
+  {
+    selection: { name, project, build },
+    defaultTsconfig,
+  }: { selection: Selection; defaultTsconfig: (appTsconfig: string) => string },
 ): Layout {
-  const root = workspacePath(owner, "the project's root", project.root);
+  const root = workspacePath(owner, "the project's root", { value: project.root });
   const sourceRoot =
     project.sourceRoot === undefined
       ? posix.join(root, "src")
-      : workspacePath(owner, "the project's sourceRoot", project.sourceRoot);
+      : workspacePath(owner, "the project's sourceRoot", { value: project.sourceRoot });
   const options = build.options ?? {};
   const appTsconfig = options["tsConfig"];
 
@@ -350,7 +361,7 @@ export function resolveLayout(
     refuse(owner, `build.options has no tsConfig.`);
   }
 
-  workspacePath(owner, "build.options.tsConfig", appTsconfig);
+  workspacePath(owner, "build.options.tsConfig", { value: appTsconfig });
 
   if (mayBeWithin(sourceRoot, appTsconfig)) {
     refuse(
@@ -366,7 +377,7 @@ export function resolveLayout(
     tsconfig = defaultTsconfig(appTsconfig);
   } else if (
     typeof configured === "string" &&
-    tree.exists(workspacePath(owner, "build.options.tsconfig", configured))
+    tree.exists(workspacePath(owner, "build.options.tsconfig", { value: configured }))
   ) {
     tsconfig = configured;
   } else {
@@ -376,11 +387,9 @@ export function resolveLayout(
     );
   }
 
-  const outDirectory = workspacePath(
-    owner,
-    "build.options.outDirectory",
-    stringOption(owner, options, "outDirectory") ?? posix.join(root, "generated"),
-  );
+  const outDirectory = workspacePath(owner, "build.options.outDirectory", {
+    value: stringOption(owner, options, "outDirectory") ?? posix.join(root, "generated"),
+  });
   const scanDirectories = scanDirectoriesOption(owner, options) ?? [
     posix.relative(posix.dirname(tsconfig), posix.join(sourceRoot, "routes")) || ".",
   ];
@@ -389,12 +398,10 @@ export function resolveLayout(
   const scanRoot = trimSeparator(
     posix.join(
       posix.dirname(tsconfig),
-      workspacePath(
-        owner,
-        "build.options.scanDirectories",
-        scanDirectories[0] as string,
-        posix.dirname(tsconfig),
-      ),
+      workspacePath(owner, "build.options.scanDirectories", {
+        value: scanDirectories[0] as string,
+        from: posix.dirname(tsconfig),
+      }),
     ),
   );
 
@@ -412,7 +419,7 @@ export function resolveLayout(
     }
   }
 
-  checkAngularOutput(owner, name, build, options, { outDirectory, scanRoot });
+  checkAngularOutput(owner, { name, build, options, generation: { outDirectory, scanRoot } });
 
   // Generation refuses an overlapping pair on every build (the builder compares exact paths;
   // this also refuses a pair that differs only by case).
@@ -443,10 +450,17 @@ export function resolveLayout(
 // clear of it in every configuration.
 function checkAngularOutput(
   owner: Owner,
-  name: string,
-  build: TargetDefinition,
-  options: Options,
-  generation: { readonly outDirectory: string; readonly scanRoot: string },
+  {
+    name,
+    build,
+    options,
+    generation,
+  }: {
+    name: string;
+    build: TargetDefinition;
+    options: Options;
+    generation: { readonly outDirectory: string; readonly scanRoot: string };
+  },
 ): void {
   const runs: [string, unknown][] = [["options", options["outputPath"]]];
 
@@ -462,7 +476,7 @@ function checkAngularOutput(
     const base =
       set === undefined
         ? posix.join("dist", name)
-        : workspacePath(owner, `build ${where} outputPath`, set);
+        : workspacePath(owner, `build ${where} outputPath`, { value: set });
 
     for (const [label, option, directory] of [
       ["output directory", "build.options.outDirectory", generation.outDirectory],
@@ -609,8 +623,7 @@ export function needsInclude(owner: Owner, tree: Tree, layout: Layout): boolean 
 export function checkSharedAppTsconfig(
   owner: Owner,
   workspace: WorkspaceDefinition,
-  name: string,
-  layout: Layout,
+  { name, layout }: { name: string; layout: Layout },
 ): void {
   for (const [other, project] of workspace.projects) {
     const build = project.targets.get("build");

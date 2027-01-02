@@ -58,13 +58,17 @@ export default function ngAdd({ project: name }: NgAddOptions): Rule {
       () => {
         checkTargetKeys(owner, tree);
 
-        const selection = selectProject(owner, workspace, name, {
-          application: [
-            stockBuilders.application,
-            routerBuilders.application,
-            owner.builders.application,
-          ],
-          serve: [stockBuilders.serve, routerBuilders.serve, owner.builders.serve],
+        const selection = selectProject(owner, {
+          workspace,
+          name,
+          accepted: {
+            application: [
+              stockBuilders.application,
+              routerBuilders.application,
+              owner.builders.application,
+            ],
+            serve: [stockBuilders.serve, routerBuilders.serve, owner.builders.serve],
+          },
         });
 
         checkServerRendering(selection);
@@ -72,7 +76,10 @@ export default function ngAdd({ project: name }: NgAddOptions): Rule {
         checkPackageName(tree);
 
         // Launch generation reads the app tsconfig unless the build names another.
-        const layout = resolveLayout(owner, tree, selection, (appTsconfig) => appTsconfig);
+        const layout = resolveLayout(owner, tree, {
+          selection,
+          defaultTsconfig: (appTsconfig) => appTsconfig,
+        });
 
         // Launch creates no generation tsconfig; .prettierignore is the one file it may create.
         checkPlannedFiles(owner, layout, []);
@@ -83,7 +90,7 @@ export default function ngAdd({ project: name }: NgAddOptions): Rule {
 
         // Only the include edit reaches other projects; a run that doesn't need it can't.
         if (include) {
-          checkSharedAppTsconfig(owner, workspace, name, layout);
+          checkSharedAppTsconfig(owner, workspace, { name, layout });
         }
 
         return {
