@@ -501,9 +501,8 @@ export const routes: Routes = [${children.map((child) => record(child, file)).jo
 
   const top = rootTable(records);
   const { helpers, read, destinations } = imports(top);
-  const retained = byId.filter((declaration) => declaration.retained);
   // The active route reads the primary chain only.
-  const primary = retained.filter((declaration) => !declaration.branch);
+  const primary = byId.filter((declaration) => declaration.retained && !declaration.branch);
   const routes: string[] = [
     markers["routes.generated.ts"],
     "import type { Signal } from '@angular/core';",
