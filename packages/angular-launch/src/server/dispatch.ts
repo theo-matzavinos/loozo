@@ -940,7 +940,7 @@ export async function handleRpc(
       // The response starts now; the rest of the call is the stream itself.
       effects.commit();
 
-      return streamResponse(eventStream(first, outcome, cancel, signal), effects);
+      return streamResponse(eventStream(first, outcome, { cancel, signal }), effects);
     }
 
     // Middleware that didn't wait for `next()` can still get an iterable after this reply:
