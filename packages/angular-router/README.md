@@ -315,13 +315,13 @@ Reading `params` or `search` throws only if a path codec rejects a value it acce
 
 [src/routes/teams/$teamId/items/$id/links.ts](snippets/src/routes/teams/$teamId/items/$id/links.ts)
 
-Without `to`, the call targets this route. `".."` targets the parent route: the nearest route above it with a shorter path, or the root route for a top-level route; TypeScript offers it only when that route exists. Otherwise `to` is a route's `destination`, imported from its `destination.generated.ts`. There are no string paths and no other relative selectors, and the values are always typed for the target route.
+Omit `to` or pass `to: undefined` to target this route. Both forms also work when closing its named branch. `".."` targets the parent route: the nearest route above it with a shorter path, or the root route for a top-level route; TypeScript offers it only when that route exists. Otherwise `to` is a route's `destination`, imported from its `destination.generated.ts`. There are no string paths and no other relative selectors, and the values are always typed for the target route.
 
 Values aren't carried over from the current URL, except [retained search keys](#retained-search-keys). Pass every required param and search value explicitly, and pass `fragment` only when the target declares it. The URL itself is composed with the current one, so open [named outlets](#named-outlets) stay open where they still fit; call `link` where it renders, in a template or a `computed`, so it follows navigations.
 
-The rest of a `navigate` object is Angular's `NavigationBehaviorOptions`, such as `replaceUrl`, `state`, `info` or `skipLocationChange`, passed to `navigateByUrl` as given. The last call above uses `replaceUrl` to replace the current history entry instead of adding one, as a filter input that updates the search on every keystroke would. `link` takes no behavior options; set them as `RouterLink` inputs instead, such as `[replaceUrl]` or `[state]`.
+Both methods read only the target's own enumerable string keys. After reading the route fields, `navigate` passes the remaining entries to Angular's `navigateByUrl` as `NavigationBehaviorOptions`, such as `replaceUrl`, `state`, `info` or `skipLocationChange`. The last call above uses `replaceUrl` to replace the current history entry instead of adding one, as a filter input that updates the search on every keystroke would. `link` takes no behavior options. On an anchor, use the inputs `RouterLink` supports, such as `[replaceUrl]` and `[state]`. For a per-call `onSameUrlNavigation` setting, use `navigate`.
 
-`to` takes only a genuine destination imported from a `destination.generated.ts`. A spread or copy of one, a declaration, or the `route` a `route.generated.ts` exports fails to type-check and throws a `TypeError` at runtime.
+When `to` names a destination, use the `destination` export from its `destination.generated.ts`. The router checks the object's identity. A copy made with `Object.assign({}, destination)` can pass type checking, but both `link` and `navigate` throw a `TypeError` for copies, route declarations and the `route` exported by `route.generated.ts`.
 
 ### Retained search keys
 
