@@ -304,49 +304,47 @@ function parseArray(codec: Job["codec"], raws: readonly unknown[]): readonly unk
 type Outcome<Value> = { readonly value: Value } | { readonly error: unknown };
 type Cache<Value> = WeakMap<object, WeakMap<object, Outcome<Value>>>;
 
-const full: Cache<Parsed> = new WeakMap();
-const paths: Cache<Readonly<Record<string, unknown>>> = new WeakMap();
-const matching: Cache<Parsed | undefined> = new WeakMap();
+const full = memo<Parsed>();
+const paths = memo<Readonly<Record<string, unknown>>>();
+const matching = memo<Parsed | undefined>();
 
 // One result or failure per destination and snapshot, shared by every reader: every stage
 // of a route copy, and every handle of its record, has the same destination.
-function memo<Value>(
-  cache: Cache<Value>,
-  destination: Destination<AnyRoute>,
-  snapshot: object,
-  run: () => Value,
-): Value {
-  let snapshots = cache.get(destination);
+function memo<Value>() {
+  const cache: Cache<Value> = new WeakMap();
+  return (destination: Destination<AnyRoute>, snapshot: object, run: () => Value): Value => {
+    let snapshots = cache.get(destination);
 
-  if (!snapshots) {
-    snapshots = new WeakMap();
-    cache.set(destination, snapshots);
-  }
-
-  let outcome = snapshots.get(snapshot);
-
-  if (!outcome) {
-    try {
-      outcome = { value: run() };
-    } catch (error) {
-      outcome = { error };
+    if (!snapshots) {
+      snapshots = new WeakMap();
+      cache.set(destination, snapshots);
     }
 
-    snapshots.set(snapshot, outcome);
-  }
+    let outcome = snapshots.get(snapshot);
 
-  if ("error" in outcome) {
-    throw outcome.error;
-  }
+    if (!outcome) {
+      try {
+        outcome = { value: run() };
+      } catch (error) {
+        outcome = { error };
+      }
 
-  return outcome.value;
+      snapshots.set(snapshot, outcome);
+    }
+
+    if ("error" in outcome) {
+      throw outcome.error;
+    }
+
+    return outcome.value;
+  };
 }
 
 /** The effective inputs of a complete snapshot, shared by guards, resolvers and handles. */
 export function parseInputs(destination: Destination<AnyRoute>, snapshot: SnapshotLike): Parsed {
   assertIdentity(snapshot, destination);
 
-  return memo(full, destination, snapshot, () => {
+  return full(destination, snapshot, () => {
     const jobs: Job[] = [];
 
     for (const owner of destinationOwners(destination, snapshot)) {
@@ -383,9 +381,7 @@ export function pathInputs(
 
   try {
     return {
-      params: memo(paths, destination, snapshot, () =>
-        runPathJobs(pathJobs(destination, snapshot.url)),
-      ),
+      params: paths(destination, snapshot, () => runPathJobs(pathJobs(destination, snapshot.url))),
     };
   } catch (error) {
     if (error instanceof InputError) {
@@ -407,7 +403,7 @@ export function matchingInputs(
 ): Parsed | undefined {
   const destination = destinationOf(route);
 
-  return memo(matching, destination, snapshot, () => {
+  return matching(destination, snapshot, () => {
     const path = pathInputs(route, snapshot);
 
     // Search parses only once the path matches: a candidate the path rules out runs no
@@ -423,35 +419,38 @@ export function matchingInputs(
 /** Base inputs plus an extension's members; for authored callbacks only. */
 export type Enriched = Parsed & Readonly<Record<string, unknown>>;
 
-const activationCallbacks: Cache<Enriched> = new WeakMap();
-const matchingCallbacks: Cache<Enriched> = new WeakMap();
+const activationCallbacks = callbackEnricher();
+const matchingCallbacks = callbackEnricher();
 
 // Router-only routes and router-made routes return the base container itself. A route
 // made by an extension factory gets one frozen container per phase and snapshot, built
 // at the first authored callback of that phase, inside Angular's injection context.
-function enrich(cache: Cache<Enriched>, route: AnyRoute, snapshot: object, base: Parsed): Enriched {
-  const extension = routeMetadata(route).extension;
+function callbackEnricher() {
+  const cache = memo<Enriched>();
+  return (route: AnyRoute, snapshot: object, base: Parsed): Enriched => {
+    const extension = routeMetadata(route).extension;
 
-  if (!extension?.declared) {
-    return base as Enriched;
-  }
-
-  return memo(cache, destinationOf(route), snapshot, () => {
-    const members = extension.runtime.input(extension.chain);
-
-    if (Object.hasOwn(members, "params") || Object.hasOwn(members, "search")) {
-      throw new TypeError("Route extension input cannot replace params or search");
+    if (!extension?.declared) {
+      return base as Enriched;
     }
 
-    return Object.freeze({ ...base, ...members, params: base.params, search: base.search });
-  });
+    return cache(destinationOf(route), snapshot, () => {
+      const members = extension.runtime.input(extension.chain);
+
+      if (Object.hasOwn(members, "params") || Object.hasOwn(members, "search")) {
+        throw new TypeError("Route extension input cannot replace params or search");
+      }
+
+      return Object.freeze({ ...base, ...members, params: base.params, search: base.search });
+    });
+  };
 }
 
 /** Activation-phase inputs for authored canActivate, canActivateChild, resolver and title callbacks. */
 export function callbackInputs(route: AnyRoute, snapshot: ActivatedRouteSnapshot): Enriched {
   const base = parseInputs(destinationOf(route), snapshot);
 
-  return enrich(activationCallbacks, route, snapshot, base);
+  return activationCallbacks(route, snapshot, base);
 }
 
 /** Matching-phase inputs for authored canMatch callbacks; undefined when path params fail. */
@@ -465,5 +464,5 @@ export function matchingCallbackInputs(
     return undefined;
   }
 
-  return enrich(matchingCallbacks, route, snapshot, base);
+  return matchingCallbacks(route, snapshot, base);
 }
