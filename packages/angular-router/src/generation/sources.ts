@@ -1115,14 +1115,14 @@ export async function discover(
   }
 
   if (auto) {
-    const edits = await synchronize(
-      roots[0],
+    const edits = await synchronize({
+      root: roots[0],
       declarations,
       pages,
-      parsed.options,
-      auto,
-      syntaxProgram.getTypeChecker(),
-    );
+      options: parsed.options,
+      filename: auto.filename,
+      checker: syntaxProgram.getTypeChecker(),
+    });
 
     // Without edits, rediscovery would read these same sources and only add the explicit-mode
     // local params checks, in candidate order. An unread candidate still needs its error.
