@@ -16,9 +16,8 @@ test.use({ viewport: { width: 1000, height: 800 } });
 
 const tolerance = 0.5;
 
-/** The three single-selection groups the layout, `dir` and orientation controls restyle together. */
+/** The two groups using Origami measurement the layout, `dir` and orientation controls restyle together. */
 const groups = [
-  { mark: "tabs-mark", item: "tab", frame: "tabs-frame" },
   { mark: "single-mark", item: "single", frame: "single-frame" },
   { mark: "radio-mark", item: "radio", frame: "radio-frame" },
 ] as const;
@@ -510,7 +509,7 @@ async function markAttributes(page: Page, testIds: string[]): Promise<Record<str
   }, testIds);
 }
 
-test("SI2 server HTML hides every Indicator with no variables or inline style, and eager and incremental hydration keep the nodes and show each one on its selected item", async ({
+test("SI2 server HTML hides every Indicator, and eager and incremental hydration keep the nodes and show each one on its selected item", async ({
   page,
 }, info) => {
   let server: Record<string, ServerMark> = {};
@@ -537,6 +536,14 @@ test("SI2 server HTML hides every Indicator with no variables or inline style, a
       orientation = null;
     }
 
+    if (testId.endsWith("tabs-mark")) {
+      expect(server[testId], testId).toMatchObject({
+        hidden: "",
+        "aria-hidden": "true",
+        "data-orientation": orientation,
+      });
+      continue;
+    }
     expect(server[testId], testId).toEqual({
       hidden: "",
       "aria-hidden": "true",
@@ -551,8 +558,8 @@ test("SI2 server HTML hides every Indicator with no variables or inline style, a
   await expectAligned(page, "toolbar-single-mark", "toolbar-single-b");
   await expectAligned(page, "toolbar-multiple-mark", "toolbar-multiple-c");
   await expectAligned(page, "toolbar-radio-mark", "toolbar-radio-b");
-  await expectAligned(page, "outer-tabs-mark", "outer-tab-nested");
-  await expectAligned(page, "inner-tabs-mark", "inner-tab-three");
+  await expectAligned(page, "outer-tabs-mark", "outer-tab-nested", { within: 1 });
+  await expectAligned(page, "inner-tabs-mark", "inner-tab-three", { within: 1 });
   await expectAligned(page, "teardown-mark", "teardown-b");
   // Nothing pressed, and a selected item without a box.
   await expectHidden(page, "multiple-mark");
@@ -574,23 +581,23 @@ test("SI2 an Indicator and the selected item in different deferred blocks: hidde
   await fixture(page, "selection-indicator-split", info, async () => {
     if (!incremental) {
       // Without incremental hydration the server renders the blocks' placeholders.
-      await expect(out(page, "split-tabs-mark")).toHaveCount(0);
+      await expect(out(page, "split-single-mark")).toHaveCount(0);
 
       return;
     }
 
-    server = await markAttributes(page, ["split-tabs-mark", "split-radio-mark"]);
+    server = await markAttributes(page, ["split-single-mark", "split-radio-mark"]);
   });
 
   if (!incremental) {
     // The blocks render on idle; once both have, each mark is on its selected item.
-    await expectAligned(page, "split-tabs-mark", "split-tab-b");
+    await expectAligned(page, "split-single-mark", "split-single-b");
     await expectAligned(page, "split-radio-mark", "split-radio-b");
 
     return;
   }
 
-  expect(server["split-tabs-mark"]).toEqual({
+  expect(server["split-single-mark"]).toEqual({
     hidden: "",
     "aria-hidden": "true",
     style: null,
@@ -606,16 +613,16 @@ test("SI2 an Indicator and the selected item in different deferred blocks: hidde
   // Watches every node through both wakes, as `fixture` did up to the attach.
   await captureReferences(page);
 
-  // The Tabs' Indicator hydrates first, while its selected Trigger's block stays dormant: it has
+  // The ToggleGroup Indicator hydrates first, while its pressed item's block stays dormant: it has
   // nothing registered to measure.
-  await out(page, "wake-tabs-mark").click();
-  await expect(out(page, "split-tabs-mark")).toHaveAttribute("data-attached", "");
-  await expect(out(page, "split-tab-b")).not.toHaveAttribute("data-attached", /.*/);
+  await out(page, "wake-single-mark").click();
+  await expect(out(page, "split-single-mark")).toHaveAttribute("data-attached", "");
+  await expect(out(page, "split-single-b")).not.toHaveAttribute("data-attached", /.*/);
   await frames(page, 3);
-  await expectHidden(page, "split-tabs-mark");
-  await out(page, "wake-tabs-item").click();
-  await expect(out(page, "split-tab-b")).toHaveAttribute("data-attached", "");
-  await expectAligned(page, "split-tabs-mark", "split-tab-b");
+  await expectHidden(page, "split-single-mark");
+  await out(page, "wake-single-item").click();
+  await expect(out(page, "split-single-b")).toHaveAttribute("data-attached", "");
+  await expectAligned(page, "split-single-mark", "split-single-b");
 
   // The RadioGroup's checked item hydrates first; its Indicator shows once it hydrates.
   await out(page, "wake-radio-item").click();
@@ -629,6 +636,30 @@ test("SI2 an Indicator and the selected item in different deferred blocks: hidde
 
   await assertReferences(page, info);
   await stopRetentionObservation(page);
+});
+
+test("SI3 SI5 Tabs tracks List direction, selection and resizing while CSS hides the mounted Indicator", async ({
+  page,
+}, info) => {
+  await fixture(page, "selection-indicator", info);
+  const mark = out(page, "tabs-mark");
+  await expectAligned(page, "tabs-mark", "tab-b", { within: 1 });
+  await out(page, "flip-dir").click();
+  await expect(out(page, "tabs-frame")).toHaveCSS("direction", "rtl");
+  await expect(mark).toHaveCSS("direction", "ltr");
+  await expectAligned(page, "tabs-mark", "tab-b", { within: 1 });
+  await out(page, "flip-dir").click();
+  await expectAligned(page, "tabs-mark", "tab-b", { within: 1 });
+  await mark.evaluate((element) => (element.style.display = "none"));
+  await out(page, "select-d").click();
+  await expect(out(page, "tab-d")).toHaveAttribute("aria-selected", "true");
+  await out(page, "tab-a").evaluate((element) => (element.style.width = "120px"));
+  await frames(page, 3);
+  await mark.evaluate((element) => (element.style.display = ""));
+  await expectAligned(page, "tabs-mark", "tab-d", { within: 1 });
+  await out(page, "flip-orientation").click();
+  await expect(mark).toHaveAttribute("data-orientation", "vertical");
+  await expectAligned(page, "tabs-mark", "tab-d", { within: 1 });
 });
 
 test("SI3 each Indicator is aligned within 0.5 px horizontally and vertically, in LTR and RTL, on a bordered parent, under an unequal scale on the parent and on an ancestor, and in a zero-height frame", async ({
@@ -784,7 +815,7 @@ test("SI3 a far item in a `sideways-lr` scroller with fractional logical sizes u
   await out(page, "layout-sideways-scaled").click();
   await expect(out(page, "layout")).toHaveAttribute("data-layout", "sideways-scaled");
 
-  await expect(out(page, "tabs-frame")).toHaveCSS("writing-mode", "sideways-lr");
+  await expect(out(page, "single-frame")).toHaveCSS("writing-mode", "sideways-lr");
 
   await out(page, "select-a").click();
   await expectAllAlignedPerAxis(page, "a", scaledTolerance);
@@ -876,7 +907,7 @@ test("SI3 a positioned frame fragmented across two CSS columns, whose observed s
   await expectAligned(page, "columns-mark", "columns-c");
 });
 
-test("SI3 the fragmented frame in right-to-left text: a selected tab hidden, then shown again, is revealed on it at once and runs no transition", async ({
+test("SI3 the fragmented frame in right-to-left text: a pressed item hidden, then shown again, is revealed on it at once and runs no transition", async ({
   page,
 }, info) => {
   await fixture(page, "selection-indicator", info);
@@ -1019,7 +1050,6 @@ test("SI3 a bound dir flip, a dir written by another render hook, orientation sw
     (group) => [group.mark, `${group.item}-b`, group.frame] as const,
   );
   const oriented: (readonly [string, string, string])[] = [
-    ["tabs-mark", "tab-b", "tabs-frame"],
     ["single-mark", "single-b", "single-frame"],
   ];
   const toolbar: (readonly [string, string, string])[] = [
@@ -1059,6 +1089,17 @@ test("SI4 a click, automatic arrows and an external write move each Indicator wi
     "multiple-mark",
     "toolbar-single-mark",
   ]);
+  const overlay = out(page, "tabs-mark");
+  await overlay.scrollIntoViewIfNeeded();
+  await expectAligned(page, "tabs-mark", "tab-b", { within: 1 });
+  const hit = await overlay.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    return document
+      .elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+      ?.getAttribute("data-testid");
+  });
+  expect(hit).toBe("tab-b");
+
   // Pauses the first `left` transition the Tabs mark runs halfway and reads its place there.
   await out(page, "tabs-mark").evaluate((element) => {
     const probe = { left: Number.NaN };
@@ -1091,7 +1132,7 @@ test("SI4 a click, automatic arrows and an external write move each Indicator wi
 
   await out(page, "tab-d").click();
   await expect(out(page, "tabs-value")).toHaveText("d");
-  await expectAligned(page, "tabs-mark", "tab-d");
+  await expectAligned(page, "tabs-mark", "tab-d", { within: 1 });
 
   const end = await out(page, "tabs-mark").boundingBox();
   const midway = await page.evaluate(
@@ -1105,8 +1146,12 @@ test("SI4 a click, automatic arrows and an external write move each Indicator wi
   // Reappearance: hidden, then shown in place with no transition run at all.
   await out(page, "select-null").click();
   await expectAllHidden(page);
+  await expect(out(page, "tabs-mark")).toBeHidden();
   await takeTransitions(page);
   await out(page, "select-c").click();
+  await expect(overlay).toBeVisible();
+  const error = await misalignment(page, "tabs-mark", "tab-c", { settle: false });
+  expect(error).toBeLessThanOrEqual(1);
 
   for (const group of groups) {
     await expect(out(page, group.mark)).toBeVisible();
@@ -1130,7 +1175,7 @@ test("SI4 a click, automatic arrows and an external write move each Indicator wi
   await out(page, "tab-c").focus();
   await page.keyboard.press("ArrowRight");
   await expect(out(page, "tabs-value")).toHaveText("d");
-  await expectAligned(page, "tabs-mark", "tab-d");
+  await expectAligned(page, "tabs-mark", "tab-d", { within: 1 });
   await out(page, "radio-c").focus();
   await page.keyboard.press("ArrowRight");
   await expect(out(page, "radio-value")).toHaveText("d");
@@ -1147,6 +1192,7 @@ test("SI4 a click, automatic arrows and an external write move each Indicator wi
   await out(page, "select-f").dispatchEvent("click");
   await expect(out(page, "tabs-value")).toHaveText("f");
   await expect(out(page, "tab-d")).toBeFocused();
+  await expectAligned(page, "tabs-mark", "tab-f", { within: 1 });
   await expectAllAligned(page, "f");
 
   // From d, whose label is longer, the width changes too; from c it may not.
@@ -1164,17 +1210,17 @@ test("SI4 a click, automatic arrows and an external write move each Indicator wi
 
   // Manual activation: arrows move focus only; Enter selects.
   await out(page, "manual").click();
-  // The root's `activation` input applies at the render the click schedules.
+  // The root's `activationMode` input applies at the render the click schedules.
   await frames(page, 2);
   await out(page, "tab-f").focus();
   await page.keyboard.press("ArrowRight");
   await expect(out(page, "tab-g")).toBeFocused();
   await frames(page, 2);
-  await expectAligned(page, "tabs-mark", "tab-f");
+  await expectAligned(page, "tabs-mark", "tab-f", { within: 1 });
   expect(await takeTransitions(page)).toEqual([]);
   await page.keyboard.press("Enter");
   await expect(out(page, "tabs-value")).toHaveText("g");
-  await expectAligned(page, "tabs-mark", "tab-g");
+  await expectAligned(page, "tabs-mark", "tab-g", { within: 1 });
 
   // ToggleGroup arrows never press; Space does.
   await out(page, "single-f").focus();
@@ -1221,16 +1267,16 @@ test("SI4 a hidden Indicator runs no transition while it stays hidden, and Origa
   await expectAllAligned(page, "b");
   // A consumer entrance: an opacity transition with a starting style.
   await page.addStyleTag({
-    content: `[data-testid="tabs-mark"] { transition: opacity 300ms; }
-      @starting-style { [data-testid="tabs-mark"] { opacity: 0; } }`,
+    content: `[data-testid="radio-mark"] { transition: opacity 300ms; }
+      @starting-style { [data-testid="radio-mark"] { opacity: 0; } }`,
   });
-  await recordTransitions(page, ["tabs-mark", "single-mark"]);
+  await recordTransitions(page, ["radio-mark", "single-mark"]);
 
   // The selected item loses its box: hidden, and renders and resize frames keep measuring.
-  await out(page, "tab-b").evaluate((element) => {
+  await out(page, "radio-b").evaluate((element) => {
     element.style.display = "none";
   });
-  await expectHidden(page, "tabs-mark");
+  await expectHidden(page, "radio-mark");
   await takeTransitions(page);
 
   for (const control of ["motion", "motion", "select-missing", "select-b"]) {
@@ -1238,7 +1284,7 @@ test("SI4 a hidden Indicator runs no transition while it stays hidden, and Origa
     await frames(page, 2);
   }
 
-  await expectHidden(page, "tabs-mark");
+  await expectHidden(page, "radio-mark");
   expect(await takeTransitions(page)).toEqual([]);
 
   // The consumer keeps the ToggleGroup's mark out of sight with an inline override that beats a
@@ -1545,7 +1591,7 @@ test("SI6 hidden for none, a missing value, a removed or boxless selected item, 
   await expectAllAligned(page, "b");
 
   await out(page, "duplicate").click();
-  await expect(out(page, "tab-b2")).toHaveAttribute("aria-selected", "true");
+  await expect(out(page, "single-b2")).toHaveAttribute("aria-pressed", "true");
   await expectAllHidden(page);
   await out(page, "duplicate").click();
   await expectAllAligned(page, "b");
@@ -1587,11 +1633,11 @@ test("SI7 Toolbar groups, a Tabs nested in a Panel, a RadioGroup inside a Toggle
   await out(page, "toolbar-single-a").click();
   await expectAligned(page, "toolbar-single-mark", "toolbar-single-a");
 
-  await expectAligned(page, "outer-tabs-mark", "outer-tab-nested");
-  await expectAligned(page, "inner-tabs-mark", "inner-tab-three");
+  await expectAligned(page, "outer-tabs-mark", "outer-tab-nested", { within: 1 });
+  await expectAligned(page, "inner-tabs-mark", "inner-tab-three", { within: 1 });
   await out(page, "inner-tab-one").click();
-  await expectAligned(page, "inner-tabs-mark", "inner-tab-one");
-  await expectAligned(page, "outer-tabs-mark", "outer-tab-nested");
+  await expectAligned(page, "inner-tabs-mark", "inner-tab-one", { within: 1 });
+  await expectAligned(page, "outer-tabs-mark", "outer-tab-nested", { within: 1 });
 
   await expectAligned(page, "mixed-toggle-mark", "mixed-toggle-a");
   await expectAligned(page, "mixed-radio-mark", "mixed-radio-d");

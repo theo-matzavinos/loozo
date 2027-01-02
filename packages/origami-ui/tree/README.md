@@ -199,7 +199,7 @@ Other replacement Options under `[formField]` are unsupported. See [How the prim
 None of these is guarded:
 
 - a tree root on an `ogTreeItem`'s own element, whose `value` inputs collide; nest the tree inside the item's element, and know that a tree inside an item is unsupported row content;
-- another root that keeps a roving focus, such as `ogToolbar`, `ogTabs` or a second tree root, on a root's element, which shares one `role` and one arrow sequence; or `ogTabsPanel` on a root's element, whose `value`, `role` and tab stop collide;
+- another root that keeps a roving focus, such as `ogToolbar` or a second tree root, on a root's element, which shares one `role` and one arrow sequence; or `ogTabsPanel` on a root's element, whose `value`, `role` and tab stop collide;
 - `ogFieldset` or `ogCheckboxGroup` on a root's element, which collide on `aria-labelledby`;
 - `ogTreeItem` on the same element as `ogTabsPanel`, whose `value`, `role` and `data-selected` collide; nest one inside the other;
 - `ogTreeGroup` on the same element as `ogCollapsiblePanel` or `ogAccordionPanel`, which share one Collapsible Panel owned by the tree item, or as `ogTabsPanel`, whose `hidden`, `id` and `role` conflict; nest one inside the other;

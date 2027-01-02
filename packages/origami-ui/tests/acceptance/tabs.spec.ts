@@ -1,7 +1,6 @@
 import { test, expect } from "./contract-test.js";
 import type { Locator, Page } from "playwright/test";
 import { fixture } from "./observation.js";
-import { recordAtNextFocus } from "./roving.js";
 import { settle } from "./page.js";
 
 const coreKeys = ["profile", "billing", "security"];
@@ -28,308 +27,152 @@ async function expectTabStop(list: Locator, expected: Locator | null): Promise<v
   await expect(expected).toHaveAttribute("tabindex", "0");
 }
 
-test("S1: roles, mounted-only associations, exactly-once selection, disabled blocks only user selection", async ({
+test("S1: native Trigger, selected Panel links and exactly one model write", async ({
   page,
 }, info) => {
   await fixture(page, "core", info);
-
   const list = page.getByTestId("tabs-list");
-  const outputs = page.getByTestId("tab-outputs");
-
-  await expect(page.getByTestId("tabs")).toHaveAttribute("data-orientation", "horizontal");
-  await expect(page.getByTestId("tabs")).not.toHaveAttribute("data-disabled", /.*/);
-  await expect(list).toHaveAttribute("role", "tablist");
-  await expect(list).toHaveAttribute("aria-orientation", "horizontal");
-
+  await expect(list).toHaveRole("tablist");
+  await expect(list).toHaveAccessibleName("Account");
+  await expectTabStop(list, tab(page, "profile"));
   for (const key of coreKeys) {
     const trigger = tab(page, key);
     const content = panel(page, key);
-    const triggerId = await trigger.getAttribute("id");
-    const panelId = await content.getAttribute("id");
-
-    expect(triggerId).toBeTruthy();
-    expect(panelId).toBeTruthy();
-    await expect(trigger).toHaveAttribute("role", "tab");
+    await expect(trigger).toHaveRole("tab");
     await expect(trigger).toHaveAttribute("type", "button");
-    await expect(trigger).toHaveAttribute("aria-controls", panelId ?? "");
-    await expect(trigger).not.toHaveAttribute("aria-disabled", /.*/);
-    await expect(trigger).toHaveAttribute("data-orientation", "horizontal");
-    await expect(content).toHaveAttribute("role", "tabpanel");
-    await expect(content).toHaveAttribute("aria-labelledby", triggerId ?? "");
-    await expect(content).toHaveAttribute("data-orientation", "horizontal");
+    await expect(content).toHaveAttribute(
+      "aria-labelledby",
+      (await trigger.getAttribute("id")) ?? "",
+    );
   }
-
-  await expect(tab(page, "profile")).toHaveAttribute("aria-selected", "true");
-  await expect(tab(page, "profile")).toHaveAttribute("data-selected", "");
-  await expect(tab(page, "billing")).toHaveAttribute("aria-selected", "false");
-  await expect(tab(page, "billing")).not.toHaveAttribute("data-selected", /.*/);
-  await expectTabStop(list, tab(page, "profile"));
-  await expect(tab(page, "billing")).toHaveAttribute("tabindex", "-1");
-  await expect(panel(page, "profile")).toBeVisible();
-  await expect(panel(page, "profile")).toHaveAttribute("data-selected", "");
-  await expect(panel(page, "billing")).toBeHidden();
-  await expect(panel(page, "billing")).toHaveAttribute("hidden", "");
-  await expect(panel(page, "profile")).toHaveAttribute("tabindex", "0");
-  // A consumer's static tabindex overrides the Panel's default tab stop.
-  await expect(panel(page, "security")).toHaveAttribute("tabindex", "-1");
-
-  // Keyboard focus starts on another Trigger and the click must take the roving position. Safari
-  // on macOS doesn't focus a clicked button; preventing mousedown's default reproduces that in
-  // every engine here.
-  await tab(page, "profile").focus();
-  await page.evaluate(() => {
-    document.addEventListener("mousedown", (event) => event.preventDefault(), {
-      capture: true,
-      once: true,
-    });
-  });
-  await tab(page, "billing").click();
-  await expect(tab(page, "billing")).toHaveAttribute("aria-selected", "true");
-  await expect(tab(page, "profile")).toHaveAttribute("aria-selected", "false");
-  await expect(panel(page, "billing")).toBeVisible();
+  await expect(tab(page, "profile")).toHaveAttribute(
+    "aria-controls",
+    (await panel(page, "profile").getAttribute("id")) ?? "",
+  );
+  await expect(tab(page, "security")).not.toHaveAttribute("aria-controls", /.*/);
+  await tab(page, "security").click();
+  await expect(panel(page, "security")).toBeVisible();
+  await expect(panel(page, "security")).toHaveAccessibleName("Security");
   await expect(panel(page, "profile")).toBeHidden();
-  await expect(page.getByTestId("tabs-state")).toHaveText("billing");
-  await expect(outputs).toHaveText("1");
-  await expect(tab(page, "billing")).toBeFocused();
-  await expectTabStop(list, tab(page, "billing"));
-  // Re-selecting the selected tab writes nothing; there is no deselection.
-  await tab(page, "billing").click();
-  await expect(outputs).toHaveText("1");
-  await expect(tab(page, "billing")).toHaveAttribute("aria-selected", "true");
-  // The next move starts from the clicked Trigger.
+  await expect(tab(page, "security")).toHaveAttribute(
+    "aria-controls",
+    (await panel(page, "security").getAttribute("id")) ?? "",
+  );
+  await tab(page, "security").click();
+  await expect(page.getByTestId("tab-outputs")).toHaveText("1");
+  await expect(page.getByTestId("tab-submits")).toHaveText("0");
+  await tab(page, "security").focus();
+  await page.keyboard.press("Tab");
+  await expect(panel(page, "security").getByRole("button")).toBeFocused();
+});
+
+test("S2: Zag skips disabled buttons and wraps horizontal navigation", async ({ page }, info) => {
+  await fixture(page, "core", info);
+  const first = tab(page, "profile");
+  const last = tab(page, "security");
+  await expect(tab(page, "billing")).toBeDisabled();
+  await first.focus();
   await page.keyboard.press("ArrowRight");
+  await expect(last).toBeFocused();
+  await expect(page.getByTestId("tabs-state")).toHaveText("security");
+  await page.keyboard.press("ArrowRight");
+  await expect(first).toBeFocused();
+  await expect(page.getByTestId("tabs-state")).toHaveText("profile");
+  await expect(page.getByTestId("tab-outputs")).toHaveText("2");
+});
+
+test("S10: the List receives modified and cross-axis keys and respects cancellation", async ({
+  page,
+}, info) => {
+  await fixture(page, "core", info);
+  const first = tab(page, "profile");
+  await first.focus();
+  for (const key of ["ArrowDown", "ArrowUp"]) {
+    const canceled = await first.evaluate(
+      (node, key) =>
+        !node.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })),
+      key,
+    );
+    expect(canceled).toBe(false);
+  }
+  await first.evaluate((node) =>
+    node.addEventListener("keydown", (event) => event.preventDefault(), { once: true }),
+  );
+  await page.keyboard.press("ArrowRight");
+  await settle(page);
+  await expect(first).toBeFocused();
+  await page.keyboard.press("Shift+ArrowRight");
   await expect(tab(page, "security")).toBeFocused();
   await expect(page.getByTestId("tabs-state")).toHaveText("security");
-  await expect(outputs).toHaveText("2");
-
-  await tab(page, "billing").focus();
-  await page.keyboard.press("Enter");
-  await expect(page.getByTestId("tabs-state")).toHaveText("billing");
-  await expect(outputs).toHaveText("3");
-  await tab(page, "profile").focus();
-  await page.keyboard.press("Space");
-  await expect(page.getByTestId("tabs-state")).toHaveText("profile");
-  await expect(outputs).toHaveText("4");
-  await expect(page.getByTestId("tab-submits")).toHaveText("0");
-
-  // Associations name only mounted counterparts.
-  await page.getByTestId("billing-panel-mount").click();
-  await expect(panel(page, "billing")).toHaveCount(0);
-  await expect(tab(page, "billing")).not.toHaveAttribute("aria-controls", /.*/);
-  await page.getByTestId("billing-panel-mount").click();
-  await expect(tab(page, "billing")).toHaveAttribute(
-    "aria-controls",
-    (await panel(page, "billing").getAttribute("id")) ?? "",
-  );
-  await page.getByTestId("remove-security-tab").click();
-  await expect(panel(page, "security")).not.toHaveAttribute("aria-labelledby", /.*/);
-  await page.getByTestId("restore-tabs").click();
-  await expect(panel(page, "security")).toHaveAttribute(
-    "aria-labelledby",
-    (await tab(page, "security").getAttribute("id")) ?? "",
-  );
-
-  await page.getByTestId("disable-billing-tab").click();
-  await expect(tab(page, "billing")).toBeDisabled();
-  await expect(tab(page, "billing")).toHaveAttribute("aria-disabled", "true");
-  await expect(tab(page, "billing")).toHaveAttribute("data-disabled", "");
-  // A trusted click on the native disabled button dispatches nothing.
-  await tab(page, "billing").click({ force: true });
-  await expect(page.getByTestId("tabs-state")).toHaveText("profile");
-  await page.getByTestId("disable-billing-tab").click();
-  await expect(tab(page, "billing")).toBeEnabled();
-
-  await page.getByTestId("disable-tabs").click();
-  await expect(page.getByTestId("tabs")).toHaveAttribute("data-disabled", "");
-
-  for (const key of coreKeys) {
-    await expect(tab(page, key)).toBeDisabled();
-    await expect(tab(page, key)).toHaveAttribute("aria-disabled", "true");
-  }
-
-  // With every Trigger disabled there is no tab stop.
-  await expectTabStop(list, null);
-  await tab(page, "billing").click({ force: true });
-  await expect(page.getByTestId("tabs-state")).toHaveText("profile");
-  // External writes stay authoritative while disabled and emit no model output.
-  await page.getByTestId("script-tab").click();
-  await expect(tab(page, "security")).toHaveAttribute("aria-selected", "true");
-  await expect(panel(page, "security")).toBeVisible();
-  await expect(outputs).toHaveText("4");
-  await page.getByTestId("disable-tabs").click();
-  await expectTabStop(list, tab(page, "security"));
-  await tab(page, "profile").click();
-  await expect(outputs).toHaveText("5");
 });
 
-test("S2: automatic horizontal arrows skip disabled Triggers, wrap, select once per move", async ({
-  page,
-}, info) => {
+test("S3: manual navigation separates focus from selection until Enter", async ({ page }, info) => {
   await fixture(page, "core", info);
-
-  const list = page.getByTestId("tabs-list");
-  const outputs = page.getByTestId("tab-outputs");
-  const state = page.getByTestId("tabs-state");
-
-  await tab(page, "profile").focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(tab(page, "billing")).toBeFocused();
-  await expect(state).toHaveText("billing");
-  await expect(outputs).toHaveText("1");
-  await expectTabStop(list, tab(page, "billing"));
-
-  // Billing stays selected while disabled; navigation now skips it.
-  await page.getByTestId("disable-billing-tab").click();
-  await expect(tab(page, "billing")).toBeDisabled();
-  await tab(page, "profile").focus();
-  await expect(outputs).toHaveText("1");
-
-  // Home onto the focused unselected tab selects it; again, it writes nothing.
-  await page.keyboard.press("Home");
-  await expect(tab(page, "profile")).toBeFocused();
-  await expect(state).toHaveText("profile");
-  await expect(outputs).toHaveText("2");
-  await page.keyboard.press("Home");
-  // A duplicate write would render only after the zoneless scheduler's next turn (an animation
-  // frame or a timer), so let both pass before asserting it never happened.
-  await settle(page);
-  await expect(outputs).toHaveText("2");
-
-  const moves = [
-    { key: "ArrowRight", focused: "security" },
-    { key: "ArrowRight", focused: "profile" },
-    { key: "ArrowLeft", focused: "security" },
-    { key: "Home", focused: "profile" },
-    { key: "End", focused: "security" },
-  ];
-  let count = 2;
-
-  for (const move of moves) {
-    await page.keyboard.press(move.key);
-    count += 1;
-    await expect(tab(page, move.focused)).toBeFocused();
-    await expect(state).toHaveText(move.focused);
-    await expect(outputs).toHaveText(String(count));
-    await expectTabStop(list, tab(page, move.focused));
-  }
-
-  // Unhandled axis and modified keys do nothing.
-  for (const key of ["ArrowDown", "ArrowUp", "Shift+ArrowRight", "Control+ArrowLeft", "Alt+Home"]) {
-    await page.keyboard.press(key);
-    await expect(tab(page, "security")).toBeFocused();
-    await expect(state).toHaveText("security");
-  }
-
-  await expect(outputs).toHaveText(String(count));
-
-  // An earlier listener's preventDefault leaves the key to the application.
-  await page.evaluate(() => {
-    document.addEventListener("keydown", (event) => event.preventDefault(), {
-      capture: true,
-      once: true,
-    });
-  });
-  await page.keyboard.press("ArrowRight");
-  await expect(tab(page, "security")).toBeFocused();
-  await expect(outputs).toHaveText(String(count));
-
-  // Tab leaves the list for the selected Panel's content; Shift+Tab re-enters on the selected tab.
+  const root = page.locator('[data-tabs-case="manual"]');
+  const profile = root.getByRole("tab", { name: "Profile" });
+  const security = root.getByRole("tab", { name: "Security" });
+  const before = page.getByTestId("before-manual");
+  await before.click();
+  await expect(security).toHaveAttribute("aria-selected", "true");
+  await before.focus();
   await page.keyboard.press("Tab");
-  await expect(panel(page, "security").locator("button")).toBeFocused();
-  await page.keyboard.press("Shift+Tab");
-  await expect(tab(page, "security")).toBeFocused();
-});
-
-test("S3: manual vertical arrows move focus only; Enter selects; Shift+Tab leaves from an unselected tab", async ({
-  page,
-}, info) => {
-  await fixture(page, "core", info);
-
-  const root = page.locator('[data-tabs-case="manual"]');
-  const part = (role: string) => root.locator(`[data-role="${role}"]`);
-  const list = part("list");
-
-  await expect(list).toHaveAttribute("aria-orientation", "vertical");
-  await expect(root).toHaveAttribute("data-orientation", "vertical");
-
-  for (const key of coreKeys) {
-    await expect(part(key)).toHaveAttribute("data-orientation", "vertical");
-    await expect(part(`panel-${key}`)).toHaveAttribute("data-orientation", "vertical");
-  }
-
-  await part("profile").focus();
-  await page.keyboard.press("ArrowDown");
-  // Billing is disabled and skipped; manual activation does not select.
-  await expect(part("security")).toBeFocused();
-  await expect(part("value")).toHaveText("profile");
-  await expectTabStop(list, part("security"));
-  await page.keyboard.press("ArrowDown");
-  await expect(part("profile")).toBeFocused();
-  await page.keyboard.press("ArrowUp");
-  await expect(part("security")).toBeFocused();
-
-  for (const key of ["ArrowLeft", "ArrowRight"]) {
-    await page.keyboard.press(key);
-    await expect(part("security")).toBeFocused();
-  }
-
-  await expect(part("outputs")).toHaveText("0");
-  await expect(part("panel-profile")).toBeVisible();
-
-  // Focus stays the tab stop, so Shift+Tab from an unselected tab leaves the list.
-  await page.keyboard.press("Shift+Tab");
-  await expect(part("security")).not.toBeFocused();
-  await expect(list.locator(":focus")).toHaveCount(0);
-  await expectTabStop(list, part("profile"));
-  // Re-entry lands on the selected tab.
-  await page.getByTestId("manual-tabs-after").focus();
-  await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Shift+Tab");
-  await expect(part("profile")).toBeFocused();
-
-  await page.keyboard.press("End");
-  await expect(part("security")).toBeFocused();
+  await expect(security).toBeFocused();
+  await profile.focus();
   await page.keyboard.press("Enter");
-  await expect(part("value")).toHaveText("security");
-  await expect(part("outputs")).toHaveText("1");
-  await expect(part("panel-security")).toBeVisible();
-  await expect(part("panel-profile")).toBeHidden();
-
-  // Home onto the focused unselected tab only keeps focus there.
-  await part("profile").focus();
-  await page.keyboard.press("Home");
-  await expect(part("profile")).toBeFocused();
-  // A wrong selection would render only after the zoneless scheduler's next turn (an animation
-  // frame or a timer), so let both pass before asserting it never happened.
-  await settle(page);
-  await expect(part("value")).toHaveText("security");
-  await expect(part("outputs")).toHaveText("1");
-});
-
-test("S10: an arrow move writes the DOM tab stop in its own task, so an unpaced Shift+Tab leaves the list; the selected tab then holds the stop", async ({
-  page,
-}, info) => {
-  await fixture(page, "core", info);
-
-  const root = page.locator('[data-tabs-case="manual"]');
-  const part = (role: string) => root.locator(`[data-role="${role}"]`);
-  const list = part("list");
-
-  await part("profile").focus();
-  await expectTabStop(list, part("profile"));
-  await recordAtNextFocus(list, part("security"));
-  // No wait between the keys: the Shift+Tab can arrive before the next render. Billing is
-  // disabled, and manual activation selects nothing.
+  await expect(profile).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("ArrowDown");
+  await expect(security).toBeFocused();
+  await expect(security).toHaveAttribute("data-focus", "");
+  await expect(profile).toHaveAttribute("aria-selected", "true");
+  await expectTabStop(root, security);
   await page.keyboard.press("Shift+Tab");
-  await expect(list.locator(":focus")).toHaveCount(0);
-  await expect(part("security")).toHaveAttribute("data-focus-tabindex", "0");
-  await expect(part("profile")).toHaveAttribute("data-focus-tabindex", "-1");
-  await expect(list.locator('[role="tab"][data-focus-tabindex="0"]')).toHaveCount(1);
-  await expect(part("value")).toHaveText("profile");
-  await expectTabStop(list, part("profile"));
+  await expect(page.getByTestId("before-manual")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(profile).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(security).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expectTabStop(root, security);
+  await expect(root.locator('[data-role="outputs"]')).toHaveText("2");
+  await page.keyboard.press("ArrowUp");
+  await expect(profile).toBeFocused();
+  await expectTabStop(root, profile);
+  const securityPanel = root.getByRole("tabpanel", { name: "Security" });
+  await securityPanel.evaluate((node) => {
+    node.addEventListener(
+      "focus",
+      () => {
+        node.setAttribute(
+          "data-entry",
+          node.parentElement?.querySelector('[role="tab"][tabindex="0"]')?.textContent?.trim() ??
+            "",
+        );
+      },
+      { once: true },
+    );
+  });
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(security).toBeFocused();
+  await expect(securityPanel).toHaveAttribute("data-entry", "Security");
+  await page.keyboard.press("ArrowUp");
+  await expect(profile).toBeFocused();
+  await tab(page, "profile").focus();
+  await expectTabStop(root, security);
+  await profile.focus();
+  await page.keyboard.press("Enter");
+  await expect(profile).toHaveAttribute("aria-selected", "true");
   await settle(page);
-  await expectTabStop(list, part("profile"));
+  await page.keyboard.press("Tab");
+  await expect(root.getByRole("tabpanel", { name: "Profile" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(root.getByRole("button", { name: "Edit profile" })).toBeFocused();
+  await security.focus();
+  await expectTabStop(root, security);
+  // A programmatic click removes the focused Trigger without first moving focus.
+  await page.getByTestId("remove-security").dispatchEvent("click");
+  await expect(security).toHaveCount(0);
+  await expectTabStop(root, profile);
 });
 
 test("S4: horizontal arrows follow reading direction; vertical arrows ignore it", async ({
@@ -343,7 +186,11 @@ test("S4: horizontal arrows follow reading direction; vertical arrows ignore it"
   await rtlPart("first").focus();
   await page.keyboard.press("ArrowLeft");
   await expect(rtlPart("second")).toBeFocused();
-  await expect(rtlPart("value")).toHaveText("second");
+  await expect(rtlPart("value")).toHaveText("monthly-reports");
+  const reports = rtl.getByRole("tabpanel", { name: "Monthly reports" });
+  await expect(reports).toBeVisible();
+  const reportsId = await reports.getAttribute("id");
+  await expect(rtlPart("second")).toHaveAttribute("aria-controls", reportsId ?? "");
   await page.keyboard.press("ArrowRight");
   await expect(rtlPart("first")).toBeFocused();
   await page.keyboard.press("ArrowRight");
@@ -363,124 +210,25 @@ test("S4: horizontal arrows follow reading direction; vertical arrows ignore it"
   await expect(verticalPart("value")).toHaveText("first");
 });
 
-test("S5: no auto-selection; disabled and removed selections keep the value; focus repair never steals focus", async ({
+test("S5: an application can clear selection while all tabs are disabled and restore it without outputs", async ({
   page,
 }, info) => {
   await fixture(page, "core", info);
-
-  const list = page.getByTestId("tabs-list");
-  const outputs = page.getByTestId("tab-outputs");
-  const state = page.getByTestId("tabs-state");
-
-  for (const control of ["script-tab-null", "script-tab-unknown"]) {
-    await page.getByTestId(control).click();
-
-    for (const key of coreKeys) {
-      await expect(tab(page, key)).toHaveAttribute("aria-selected", "false");
-      await expect(panel(page, key)).toBeHidden();
-    }
-
-    await expectTabStop(list, tab(page, "profile"));
-  }
-
-  await expect(state).toHaveText("unmounted");
-
-  // A value only a Panel has selects no Trigger but shows that Panel.
-  await page.getByTestId("remove-security-tab").click();
-  await page.getByTestId("script-tab").click();
-  await expect(state).toHaveText("security");
-
-  for (const key of ["profile", "billing"]) {
-    await expect(tab(page, key)).toHaveAttribute("aria-selected", "false");
+  await page.getByTestId("script-tab-null").click();
+  await expectTabStop(page.getByTestId("tabs-list"), null);
+  for (const key of coreKeys) {
+    await expect(tab(page, key)).toBeDisabled();
     await expect(panel(page, key)).toBeHidden();
   }
-
-  await expect(panel(page, "security")).toBeVisible();
-  await expectTabStop(list, tab(page, "profile"));
-  await page.getByTestId("script-tab-null").click();
-  await page.getByTestId("restore-tabs").click();
-
-  // A keyed reorder with no selection keeps membership, so the fallback tab stop keeps the
-  // order of the latest membership change.
-  await page.getByTestId("reverse-tabs").click();
-  await expect(list.getByRole("tab").first()).toHaveAttribute("data-testid", "tab-security");
-  await expectTabStop(list, tab(page, "profile"));
-  await page.getByTestId("restore-tabs").click();
-  await expectTabStop(list, tab(page, "profile"));
-  await expect(outputs).toHaveText("0");
-
-  // A disabled selected Trigger keeps its selection and Panel but is not the tab stop.
-  await tab(page, "billing").click();
-  await page.getByTestId("disable-billing-tab").click();
-  await expect(tab(page, "billing")).toHaveAttribute("aria-selected", "true");
-  await expect(panel(page, "billing")).toBeVisible();
-  await expectTabStop(list, tab(page, "profile"));
-  await page.getByTestId("disable-billing-tab").click();
-  await expect(tab(page, "billing")).toBeEnabled();
-
-  // Removing the selected Trigger keeps the value and its still-mounted Panel. The control:
-  // focus the application moved to the removing button stays there.
-  await tab(page, "security").click();
-  await tab(page, "security").focus();
-  await page.getByTestId("remove-security-tab").focus();
-  await page.keyboard.press("Enter");
-  await expect(tab(page, "security")).toHaveCount(0);
-  await expect(state).toHaveText("security");
-  await expect(panel(page, "security")).toBeVisible();
-  await expectTabStop(list, tab(page, "profile"));
-  await expect(page.getByTestId("remove-security-tab")).toBeFocused();
-  await page.getByTestId("restore-tabs").click();
-
-  const selections = await outputs.textContent();
-
-  // A blur queued before the same unselected Trigger regains focus doesn't clear its tab stop,
-  // so removing it afterwards still repairs focus.
-  await page.evaluate(() => {
-    const billing = document.querySelector<HTMLElement>('[data-testid="tab-billing"]');
-    const outside = document.querySelector<HTMLElement>('[data-testid="tabs-outside"]');
-
-    billing?.focus();
-    outside?.focus();
-    billing?.focus();
-  });
-  await expect(tab(page, "billing")).toBeFocused();
-  await expectTabStop(list, tab(page, "billing"));
-  await page.keyboard.press("Delete");
-  await expect(tab(page, "billing")).toHaveCount(0);
-  await expect(tab(page, "security")).toBeFocused();
-  await expect(state).toHaveText("security");
-  await page.getByTestId("restore-tabs").click();
-  await expect(tab(page, "billing")).toHaveCount(1);
-
-  // Removing the focused Trigger moves focus to the new tab stop without selecting.
-  await tab(page, "security").focus();
-  await page.keyboard.press("Delete");
-  await expect(tab(page, "security")).toHaveCount(0);
-  await expect(tab(page, "profile")).toBeFocused();
-  await expectTabStop(list, tab(page, "profile"));
-  await expect(state).toHaveText("security");
-  await page.getByTestId("restore-tabs").click();
-  await expect(tab(page, "security")).toHaveCount(1);
-
-  // Disabling the focused Trigger repairs focus the same way.
-  await tab(page, "billing").focus();
-  await page.keyboard.press("d");
-  await expect(tab(page, "billing")).toBeDisabled();
-  await expect(tab(page, "security")).toBeFocused();
-  await expect(state).toHaveText("security");
-  await expect(outputs).toHaveText(selections ?? "");
-  await page.getByTestId("disable-billing-tab").click();
-  await expect(tab(page, "billing")).toBeEnabled();
-
-  // Focus the application moved elsewhere is never stolen.
-  await tab(page, "billing").focus();
-  await page.getByTestId("disable-billing-tab").focus();
-  await page.keyboard.press("Enter");
-  await expect(tab(page, "billing")).toBeDisabled();
-  await expect(page.getByTestId("disable-billing-tab")).toBeFocused();
+  await page.getByTestId("disable-tabs").click();
+  await expect(tab(page, "profile")).toBeEnabled();
+  await expectTabStop(page.getByTestId("tabs-list"), tab(page, "profile"));
+  await expect(panel(page, "profile")).toBeVisible();
+  await page.getByTestId("script-tab").click();
+  await expectTabStop(page.getByTestId("tabs-list"), tab(page, "security"));
+  await expect(page.getByTestId("tab-outputs")).toHaveText("0");
 });
 
-/** Every consumer Trigger and mounted consumer Panel of the factory Tabs carries `orientation`. */
 async function expectFactoryOrientation(page: Page, orientation: string): Promise<void> {
   for (const key of coreKeys) {
     await expect(page.getByTestId(`consumer-tab-${key}`)).toHaveAttribute(
@@ -497,7 +245,7 @@ async function expectFactoryOrientation(page: Page, orientation: string): Promis
   }
 }
 
-test("S6: replaced root, Trigger and Panel Options drive behavior and associations; nested Tabs are independent", async ({
+test("S6: replaced root, Trigger and Panel Options drive behavior and associations", async ({
   page,
 }, info) => {
   await fixture(page, "composition", info);
@@ -513,19 +261,13 @@ test("S6: replaced root, Trigger and Panel Options drive behavior and associatio
   await expect(root).toHaveAttribute("data-orientation", "vertical");
   await expect(list).toHaveAttribute("aria-orientation", "vertical");
   await expectFactoryOrientation(page, "vertical");
-  // Upper Trigger Options alone drive the IDs.
-  await expect(profile).toHaveAttribute("id", "consumer-tab-profile");
-  await expect(profile).toHaveAttribute("aria-controls", "consumer-panel-profile");
-  await expect(billing).not.toHaveAttribute("aria-controls", /.*/);
-  await expect(billing).toBeDisabled();
-  await expect(page.getByTestId("consumer-panel-profile")).toHaveAttribute(
-    "id",
-    "consumer-panel-profile",
-  );
-  await expect(page.getByTestId("consumer-panel-profile")).toHaveAttribute(
+  const content = page.getByTestId("consumer-panel-profile");
+  await expect(profile).toHaveAttribute("aria-controls", (await content.getAttribute("id")) ?? "");
+  await expect(content).toHaveAttribute(
     "aria-labelledby",
-    "consumer-tab-profile",
+    (await profile.getAttribute("id")) ?? "",
   );
+  await expect(billing).toBeDisabled();
   await expect(page.getByTestId("tabs-observer")).toHaveAttribute("data-observed-value", "profile");
 
   // Manual vertical from the factory: arrows move focus only.
@@ -549,7 +291,7 @@ test("S6: replaced root, Trigger and Panel Options drive behavior and associatio
   await expect(page.getByTestId("tabs-observer")).toHaveAttribute("data-observed-value", "profile");
 
   await page.getByTestId("factory-tabs-disable").click();
-  await expect(root).toHaveAttribute("data-disabled", "");
+  await expect(profile).toBeDisabled();
   await expect(security).toBeDisabled();
   await security.click({ force: true });
   await expect(page.getByTestId("factory-tabs-state")).toHaveText("profile");

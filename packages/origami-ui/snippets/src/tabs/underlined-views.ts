@@ -9,7 +9,7 @@ import {
 
 // An underline that slides to the selected tab. The List is the Indicator's frame: its
 // `position: relative` makes it the underline's containing block, and the Indicator's
-// `--og-indicator-*` variables are offsets from its padding edge. The motion is plain CSS.
+// position follows the selected button. Its width and animation duration are CSS variables.
 // Before hydration, and whenever the Indicator is hidden, the selected Trigger draws its own
 // underline, so the first paint is never unmarked.
 @Component({
@@ -51,15 +51,11 @@ import {
     }
 
     .underline {
-      position: absolute;
-      left: var(--og-indicator-left);
-      top: calc(var(--og-indicator-top) + var(--og-indicator-height) - 2px);
-      width: var(--og-indicator-width);
+      --transition-duration: 200ms;
+      bottom: 0;
+      width: var(--width);
       height: 2px;
       background: currentColor;
-      transition:
-        left 200ms ease,
-        width 200ms ease;
     }
 
     .list:has(> .underline[hidden]) > [data-selected] {
@@ -68,7 +64,7 @@ import {
 
     @media (prefers-reduced-motion: reduce) {
       .underline {
-        transition: none;
+        --transition-duration: 0ms;
       }
     }
 

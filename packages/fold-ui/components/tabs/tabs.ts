@@ -4,7 +4,7 @@ import { cn } from "../cn";
 
 /**
  * Text tabs over Origami's Tabs: a TabsList of TabsTriggers on a 1px baseline, and a TabsPanel
- * per Trigger. Origami owns the selection, roving focus and server rendering; the value is yours.
+ * per Trigger. Keep an enabled key selected whenever enabled tabs exist.
  * `orientation="vertical"` puts the List beside the Panels, with its baseline on its inline end.
  *
  * @example
@@ -25,7 +25,7 @@ import { cn } from "../cn";
   hostDirectives: [
     {
       directive: OrigamiTabs,
-      inputs: ["value", "disabled", "orientation", "activation"],
+      inputs: ["value", "orientation", "activationMode"],
       outputs: ["valueChange"],
     },
   ],
@@ -34,7 +34,7 @@ import { cn } from "../cn";
 export class Tabs {
   readonly class = input("");
 
-  /** Origami's readonly observation: `value`, `disabled`, `orientation` and `activation`. */
+  /** Readonly selection from Origami. */
   readonly state = inject(OrigamiTabs).state;
 
   protected readonly classes = computed(() =>

@@ -3,12 +3,11 @@ import { OrigamiTabsPanel } from "@loozo/origami-ui/tabs";
 import { cn } from "../cn";
 
 /**
- * The content of the tab with the same `value`, hidden while another is selected. It's a Tab stop
- * with the focus ring; give it `tabindex="-1"` when it starts with a focusable element.
+ * The content of the tab with the same `value`, hidden while another is selected. Set `tabindex="-1"` when a tabbable control comes first.
  */
 @Directive({
   selector: "[fold__TabsPanel]",
-  hostDirectives: [{ directive: OrigamiTabsPanel, inputs: ["value", "id"] }],
+  hostDirectives: [{ directive: OrigamiTabsPanel, inputs: ["value"] }],
   host: { "data-slot": "tabs-panel", "[class]": "classes()" },
 })
 export class TabsPanel {

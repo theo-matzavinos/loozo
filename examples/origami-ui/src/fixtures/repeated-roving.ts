@@ -21,7 +21,7 @@ import {
 import { injectUniqueId } from "@loozo/origami-ui/utils";
 
 // S8 U7 K8 Q7 S9: repeated items whose replacement Options are required inputs, in all four
-// roving widgets, and Tabs Panels rendered by a later `@for` with consumer-bound IDs. Rendered
+// roving widgets, and Tabs Panels rendered by a later `@for` with Zag-generated IDs. Rendered
 // by the hydration unit and by the Node SSR checks.
 
 /** Replacement Trigger Options whose value is a required input. */
@@ -32,9 +32,7 @@ import { injectUniqueId } from "@loozo/origami-ui/utils";
 })
 export class RepeatedTab implements OrigamiTabsTriggerOptions {
   readonly value = input.required<string>();
-  readonly id = input(injectUniqueId("repeated-tab"));
   readonly disabled = input(false);
-  readonly focusableWhenDisabled = signal(false);
 }
 
 /** Replacement ToggleGroup item Options whose value is a required input. */
@@ -98,12 +96,7 @@ export class RepeatedRadio implements OrigamiRadioGroupItemOptions {
         }
       </div>
       @for (key of keys; track key) {
-        <div
-          ogTabsPanel
-          [value]="key"
-          [id]="label() + '-repeated-panel-' + key"
-          [attr.data-testid]="'repeated-panel-' + key"
-        >
+        <div ogTabsPanel [value]="key" [attr.data-testid]="'repeated-panel-' + key">
           {{ key }} panel
         </div>
       }
@@ -142,7 +135,6 @@ export class RepeatedRadio implements OrigamiRadioGroupItemOptions {
 })
 export class RepeatedRoving {
   /** Distinguishes the bound Panel IDs of several instances on one page. */
-  readonly label = input.required<string>();
   readonly keys = ["one", "two", "three"];
   readonly tab = signal<string | null>("three");
   readonly marks = signal<readonly string[]>(["three"]);

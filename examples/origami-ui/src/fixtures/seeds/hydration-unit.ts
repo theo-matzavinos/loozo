@@ -313,18 +313,25 @@ export class AccordionObservation {
     </div>
     <output data-testid="tab-output-count">{{ tabOutputs() }}</output>
 
-    <!-- Registration order differs from DOM order: the conditional Trigger is constructed last. -->
-    <div ogTabs data-testid="hydration-order-tabs">
-      <div ogTabsList aria-label="Server order">
-        @if (earlyTrigger()) {
-          <button ogTabsTrigger value="early" data-testid="hydration-order-early">Early</button>
-        }
-        <button ogTabsTrigger value="one" data-testid="hydration-order-one">One</button>
-        <button ogTabsTrigger value="two" data-testid="hydration-order-two">Two</button>
+    <!-- The enclosing Panel and nested Tabs root each own their ID. -->
+    <div ogCollapsible [expanded]="true">
+      <button ogCollapsibleTrigger data-testid="order-trigger">Order details</button>
+      <div ogCollapsiblePanel data-testid="order-details">
+        <div ogTabs value="early" data-testid="hydration-order-tabs">
+          <div ogTabsList aria-label="Server order">
+            @if (earlyTrigger()) {
+              <button ogTabsTrigger value="early" data-testid="hydration-order-early">Early</button>
+            }
+            <button ogTabsTrigger value="one" data-testid="hydration-order-one">One</button>
+            <button ogTabsTrigger value="two" data-testid="hydration-order-two">Two</button>
+          </div>
+          <div ogTabsPanel value="early" data-testid="order-early-panel">Early content</div>
+          <div ogTabsPanel value="one">First content</div>
+          <div ogTabsPanel value="two">Second content</div>
+        </div>
       </div>
     </div>
-
-    <acceptance-repeated-roving [label]="label()" />
+    <acceptance-repeated-roving />
     <acceptance-split-parts [label]="label()" />
 
     <!-- Parts the browser creates after this unit hydrates: their generated IDs are client allocations. -->
@@ -718,10 +725,10 @@ export class AccordionObservation {
       }
       .hydration-tab-indicator {
         position: absolute;
-        left: var(--og-indicator-left);
-        top: var(--og-indicator-top);
-        width: var(--og-indicator-width);
-        height: var(--og-indicator-height);
+        left: var(--left);
+        top: var(--top);
+        width: var(--width);
+        height: var(--height);
         box-sizing: border-box;
         outline: 1px solid rgb(64 160 255);
       }
@@ -785,7 +792,7 @@ export class HydrationUnit {
       return "first";
     }
 
-    return null;
+    return "second";
   });
   readonly tabOutputs = signal(0);
   readonly earlyTrigger = signal(true);

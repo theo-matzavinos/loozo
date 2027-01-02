@@ -21,9 +21,7 @@ const INDICATOR =
  */
 @Component({
   selector: "button[fold__TabsTrigger]",
-  hostDirectives: [
-    { directive: OrigamiTabsTrigger, inputs: ["value", "id", "disabled", "focusableWhenDisabled"] },
-  ],
+  hostDirectives: [{ directive: OrigamiTabsTrigger, inputs: ["value", "disabled"] }],
   host: {
     "data-slot": "tabs-trigger",
     "[class]": "classes()",
@@ -45,7 +43,6 @@ export class TabsTrigger {
       "aria-selected:font-semibold aria-selected:text-foreground",
       // No base outline-none, so the ring's outline-style stays solid.
       "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-      // A focusable disabled tab isn't natively disabled, so forced colors would leave it CanvasText.
       "data-disabled:cursor-not-allowed data-disabled:opacity-50 forced-colors:data-disabled:text-[GrayText]",
       "[&_svg]:size-4 [&_svg]:shrink-0",
       // The underline is a border, which forced colors keep, on a box only the selected tab has.

@@ -14,12 +14,6 @@ import {
   OrigamiPopoverContent,
   OrigamiPopoverTrigger,
 } from "@loozo/origami-ui/popover";
-import {
-  OrigamiTabs,
-  OrigamiTabsList,
-  OrigamiTabsPanel,
-  OrigamiTabsTrigger,
-} from "@loozo/origami-ui/tabs";
 import { OrigamiRadioGroup, OrigamiRadioGroupItem } from "@loozo/origami-ui/radio-group";
 import {
   OrigamiToolbar,
@@ -75,10 +69,6 @@ export class ExistingButton implements OrigamiButtonOptions {
     OrigamiPopoverTrigger,
     OrigamiPopoverAnchor,
     OrigamiPopoverContent,
-    OrigamiTabs,
-    OrigamiTabsList,
-    OrigamiTabsTrigger,
-    OrigamiTabsPanel,
     OrigamiRadioGroup,
     OrigamiRadioGroupItem,
     OrigamiToolbar,
@@ -118,7 +108,12 @@ export class ExistingButton implements OrigamiButtonOptions {
       <button factoryButton [disabled]="false" [focusableWhenDisabled]="false" data-role="factory">
         Factory
       </button>
-      <button existingButton [disabled]="false" [focusableWhenDisabled]="false" data-role="existing">
+      <button
+        existingButton
+        [disabled]="false"
+        [focusableWhenDisabled]="false"
+        data-role="existing"
+      >
         Existing
       </button>
       <button
@@ -195,27 +190,6 @@ export class ExistingButton implements OrigamiButtonOptions {
       </span>
       <output data-role="popover-trigger-value">{{ partOpen() }}</output>
 
-      <div ogTabs [(value)]="partTab">
-        <div ogTabsList aria-label="Sections">
-          <button ogTabsTrigger value="one" data-role="tabs-one">One</button>
-          <button
-            ogTabsTrigger
-            value="two"
-            disabled
-            focusableWhenDisabled
-            data-role="tabs-trigger"
-            (click)="count('tabs-trigger')"
-          >
-            Two
-          </button>
-          <button ogTabsTrigger value="three" data-role="tabs-three">Three</button>
-        </div>
-        <div ogTabsPanel value="one">One</div>
-        <div ogTabsPanel value="two">Two</div>
-        <div ogTabsPanel value="three">Three</div>
-      </div>
-      <output data-role="tabs-trigger-value">{{ partTab() }}</output>
-
       <div ogRadioGroup [(value)]="partSpeed" aria-label="Delivery">
         <button ogRadioGroupItem value="standard" data-role="radio-standard">Ground</button>
         <button
@@ -279,7 +253,12 @@ export class ExistingButton implements OrigamiButtonOptions {
     <h2>Roving with focusable disabled items</h2>
     <div data-button-case="roving">
       <!-- A pressed focusable disabled item is not preferred; the first enabled item is. -->
-      <div ogToggleGroupSingle [(value)]="rovingAlignment" aria-label="Roving alignment" data-role="group">
+      <div
+        ogToggleGroupSingle
+        [(value)]="rovingAlignment"
+        aria-label="Roving alignment"
+        data-role="group"
+      >
         <button
           ogToggleGroupItem
           value="start"
@@ -312,7 +291,11 @@ export class ExistingButton implements OrigamiButtonOptions {
         </button>
       </div>
       <output data-role="value">{{ rovingAlignment() }}</output>
-      <button type="button" data-role="disable-all" (click)="rovingDisabled.set(['start', 'center', 'end'])">
+      <button
+        type="button"
+        data-role="disable-all"
+        (click)="rovingDisabled.set(['start', 'center', 'end'])"
+      >
         Disable every item
       </button>
       <button type="button" data-role="unfocusable-all" (click)="rovingFocusable.set([])">
@@ -323,28 +306,29 @@ export class ExistingButton implements OrigamiButtonOptions {
     <h2>Focusable disabled endpoints</h2>
     <!-- Each widget's first and last members are disabled but focusable, so Home and End reach them. -->
     <div data-button-case="endpoints">
-      <div ogTabs [(value)]="endpointTab">
-        <div ogTabsList aria-label="Endpoint sections" data-role="tabs">
-          <button ogTabsTrigger value="first" disabled focusableWhenDisabled data-role="tabs-first">
-            First
-          </button>
-          <button ogTabsTrigger value="middle" data-role="tabs-middle">Middle</button>
-          <button ogTabsTrigger value="last" disabled focusableWhenDisabled data-role="tabs-last">
-            Last
-          </button>
-        </div>
-        <div ogTabsPanel value="first">First</div>
-        <div ogTabsPanel value="middle">Middle</div>
-        <div ogTabsPanel value="last">Last</div>
-      </div>
-      <output data-role="tabs-value">{{ endpointTab() }}</output>
-
-      <div ogRadioGroup [(value)]="endpointSpeed" aria-label="Endpoint delivery" data-role="radio-group">
-        <button ogRadioGroupItem value="ground" disabled focusableWhenDisabled data-role="radio-first">
+      <div
+        ogRadioGroup
+        [(value)]="endpointSpeed"
+        aria-label="Endpoint delivery"
+        data-role="radio-group"
+      >
+        <button
+          ogRadioGroupItem
+          value="ground"
+          disabled
+          focusableWhenDisabled
+          data-role="radio-first"
+        >
           Ground
         </button>
         <button ogRadioGroupItem value="air" data-role="radio-middle">Air</button>
-        <button ogRadioGroupItem value="courier" disabled focusableWhenDisabled data-role="radio-last">
+        <button
+          ogRadioGroupItem
+          value="courier"
+          disabled
+          focusableWhenDisabled
+          data-role="radio-last"
+        >
           Courier
         </button>
       </div>
@@ -371,7 +355,9 @@ export class ExistingButton implements OrigamiButtonOptions {
           >
             Insert
           </button>
-          <div ogPopoverContent role="group" aria-label="Endpoint insert options">Insert options</div>
+          <div ogPopoverContent role="group" aria-label="Endpoint insert options">
+            Insert options
+          </div>
         </span>
       </div>
       <output data-role="toolbar-first-value">{{ endpointBold() }}</output>
@@ -389,7 +375,6 @@ export class ButtonCases {
   readonly partAlignment = signal<string | null>(null);
   readonly partSection = signal<string | null>(null);
   readonly partOpen = signal(false);
-  readonly partTab = signal<string | null>("one");
   readonly partSpeed = signal<string | null>("standard");
   readonly partSpelling = signal(false);
   readonly partInsertOpen = signal(false);
@@ -398,7 +383,6 @@ export class ButtonCases {
     "toggle-group-item",
     "accordion-trigger",
     "popover-trigger",
-    "tabs-trigger",
     "radio-group-item",
     "toolbar-item",
     "toolbar-toggle",
@@ -408,7 +392,6 @@ export class ButtonCases {
   readonly rovingAlignment = signal<string | null>("start");
   readonly rovingDisabled = signal<readonly string[]>(["start"]);
   readonly rovingFocusable = signal<readonly string[]>(["start", "center", "end"]);
-  readonly endpointTab = signal<string | null>("middle");
   readonly endpointSpeed = signal<string | null>("air");
   readonly endpointBold = signal(false);
   readonly endpointInsertOpen = signal(false);

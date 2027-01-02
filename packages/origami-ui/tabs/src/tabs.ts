@@ -1,233 +1,179 @@
 import {
+  DestroyRef,
   Directive,
   Service,
-  booleanAttribute,
+  afterNextRender,
+  afterRenderEffect,
   computed,
   inject,
   input,
   model,
   signal,
+  untracked,
 } from "@angular/core";
-import type { DestroyRef, Provider, Signal, WritableSignal } from "@angular/core";
-import {
-  ɵOrigamiRovingFocusContext,
-  ɵOrigamiRovingFocusOptions,
-  ɵOrigamiSelectionItems,
-} from "@loozo/origami-ui/collection";
-import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
+import type { Provider, Signal, WritableSignal } from "@angular/core";
+import { injectDeferred, injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
+import * as tabs from "@zag-js/tabs";
+import { VanillaMachine, normalizeProps } from "@zag-js/vanilla";
 
-/** Tabs list axis: `horizontal` uses ArrowLeft/ArrowRight (reading-direction aware), `vertical` uses ArrowUp/ArrowDown. */
+/** Horizontal lists follow the reading direction. Vertical lists use Up and Down. */
 export type OrigamiTabsOrientation = "horizontal" | "vertical";
 
-/** `automatic` selects a tab when arrow/Home/End focus reaches it; `manual` moves focus only, and Enter, Space or a click selects. */
-export type OrigamiTabsActivation = "automatic" | "manual";
+/** Automatic navigation selects the destination. Manual navigation moves focus until activation. */
+export type OrigamiTabsActivationMode = "automatic" | "manual";
 
-/** Effective root configuration, replaced as a whole rather than merged with unused defaults. */
+/** Effective selection and navigation settings for a Tabs root. */
 export abstract class OrigamiTabsOptions extends ɵReplaceableOptions {
-  /**
-   * Writable selected value; the direct directive model defaults to null. Null or a value no
-   * Trigger has selects nothing and is never normalized. External writes remain authoritative.
-   */
+  /** Keep an enabled Trigger's nonempty, whitespace-free key selected whenever one is available. */
   abstract readonly value: WritableSignal<string | null>;
-  /**
-   * Blocks user selection, not external configuration writes; default false. It removes the tab
-   * stop unless a Trigger is `focusableWhenDisabled`; then the focused such Trigger, else the
-   * first, keeps it.
-   */
-  abstract readonly disabled: Signal<boolean>;
-  /** Arrow-key axis and `aria-orientation`; default `horizontal`. */
+  /** Axis used by the List and its arrow keys. */
   abstract readonly orientation: Signal<OrigamiTabsOrientation>;
-  /** Whether keyboard focus movement also selects; default `automatic`. */
-  abstract readonly activation: Signal<OrigamiTabsActivation>;
+  /** Whether keyboard navigation also selects the focused tab. */
+  abstract readonly activationMode: Signal<OrigamiTabsActivationMode>;
 
-  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
+  /** Replaces root Options in the composing directive's injection context. */
   static provideFactory(factory: () => OrigamiTabsOptions): Provider {
     return { provide: OrigamiTabsOptions, useFactory: factory };
   }
 }
 
-type PartOptions = { readonly value: Signal<string>; readonly id: Signal<string> };
+// Keep the Panel's native tabindex stable, including a consumer's explicit opt-out.
+const machine = {
+  ...tabs.machine,
+  implementations: {
+    ...tabs.machine.implementations,
+    actions: {
+      ...tabs.machine.implementations?.actions,
+      syncTabIndex() {},
+    },
+  },
+};
 
+/** @internal One controlled Zag machine per Tabs root. */
 @Service({ autoProvided: false })
 export class TabsContext {
   readonly #options = injectDeferred(OrigamiTabsOptions);
-  readonly #triggers = signal<readonly (() => PartOptions)[]>([]);
-  readonly #panels = signal<readonly (() => PartOptions)[]>([]);
+  // During hydration injectUniqueId reads Zag's rendered root ID, including its prefix.
+  readonly #id = injectUniqueId("tabs").replace(/^tabs:/, "");
+  readonly #revision = signal(0);
+  #direction: "ltr" | "rtl" = "ltr";
 
   readonly value = computed(() => this.#options().value());
-  readonly disabled = computed(() => this.#options().disabled());
-  readonly orientation = computed(() => this.#options().orientation());
-  readonly activation = computed(() => this.#options().activation());
-  /** The Triggers an `ogTabsIndicator` measures, registered by each Trigger in `ngOnInit`. */
-  readonly indicatorItems = new ɵOrigamiSelectionItems();
 
-  readonly disabledAttribute = computed(() => {
-    if (this.disabled()) {
-      return "";
-    }
+  // The constructor reads props immediately. Wait for the first binding, then keep the
+  // same machine when its getter reads new Angular inputs.
+  readonly #machine = computed(() => untracked(() => this.#createMachine()));
 
-    return null;
+  readonly api: Signal<tabs.Api> = computed(() => {
+    this.#revision();
+    return tabs.connect(this.#machine().service, normalizeProps);
   });
 
   constructor() {
-    inject(ɵOrigamiRovingFocusContext).navigations.subscribe((value) => {
-      if (this.activation() === "automatic") {
-        this.select(value);
-      }
+    const destroy = inject(DestroyRef);
+    afterNextRender(() => {
+      const machine = this.#machine();
+      machine.subscribe(() => this.#revision.update((revision) => revision + 1));
+      machine.start();
+      destroy.onDestroy(() => machine.stop());
+    });
+
+    // Getter-backed props are live. Notify Zag's placement and selection watchers
+    // after Angular has rendered the corresponding Triggers and Panels.
+    afterRenderEffect(() => {
+      this.value();
+      this.#options().orientation();
+      untracked(() => this.#machine().updateProps({}));
     });
   }
 
-  /** Registers a Trigger from its `ngOnInit`; `destroyRef` removes it. */
-  registerTrigger(options: () => PartOptions, destroyRef: DestroyRef): void {
-    this.#register(this.#triggers, options, destroyRef);
+  #createMachine() {
+    return new VanillaMachine(machine, () => ({
+      id: this.#id,
+      value: this.value(),
+      orientation: this.#options().orientation(),
+      activationMode: this.#options().activationMode(),
+      dir: this.#direction,
+      onValueChange: ({ value }: tabs.ValueChangeDetails) => this.#options().value.set(value),
+    }));
   }
 
-  /** Registers a Panel from its `ngOnInit`; `destroyRef` removes it. */
-  registerPanel(options: () => PartOptions, destroyRef: DestroyRef): void {
-    this.#register(this.#panels, options, destroyRef);
+  readonly manual = computed(() => this.#options().activationMode() === "manual");
+
+  // Zag treats any destination with role="tab" as a move within the same List.
+  leaveList(): void {
+    this.#machine().send({ type: "TAB_BLUR" });
   }
 
-  /** ID of the first registered Trigger with `value`, or null. */
-  triggerId(value: string): string | null {
-    return this.#idOf(this.#triggers(), value);
-  }
-
-  /** ID of the first registered Panel with `value`, or null. */
-  panelId(value: string): string | null {
-    return this.#idOf(this.#panels(), value);
-  }
-
-  /** A user selection request; the caller has already applied its own disabled policy. */
-  select(value: string): void {
-    if (this.disabled()) {
-      return;
-    }
-
-    const options = this.#options();
-
-    if (options.value() !== value) {
-      options.value.set(value);
+  readDirection(event: KeyboardEvent, list: HTMLElement): void {
+    const horizontalArrow = event.key === "ArrowLeft" || event.key === "ArrowRight";
+    if (horizontalArrow && this.#options().orientation() === "horizontal") {
+      this.#direction = directionOf(list);
     }
   }
 
-  #idOf(registered: readonly (() => PartOptions)[], value: string): string | null {
-    for (const part of registered) {
-      const options = part();
-
-      if (options.value() === value) {
-        return options.id();
-      }
+  syncIndicatorDirection(list: HTMLElement): void {
+    const direction = directionOf(list);
+    if (direction !== this.#direction) {
+      this.#direction = direction;
+      this.#machine().updateProps({});
     }
-
-    return null;
-  }
-
-  #register(
-    slot: WritableSignal<readonly (() => PartOptions)[]>,
-    options: () => PartOptions,
-    destroyRef: DestroyRef,
-  ): void {
-    destroyRef.onDestroy(() => {
-      const remaining: (() => PartOptions)[] = [];
-
-      for (const mounted of slot()) {
-        if (mounted !== options) {
-          remaining.push(mounted);
-        }
-      }
-
-      slot.set(remaining);
-    });
-    slot.update((parts) => [...parts, options]);
   }
 }
 
-/** Locally provided readonly facade for the nearest Tabs root; nested roots have independent owners. */
+function directionOf(element: HTMLElement): "rtl" | "ltr" {
+  if (getComputedStyle(element).direction === "rtl") {
+    return "rtl";
+  }
+  return "ltr";
+}
+
+/** Readonly selection of the nearest Tabs root, including replacement Options. */
 @Service({ autoProvided: false })
 export class OrigamiTabsState {
-  readonly #context = inject(TabsContext);
-
-  /** Effective selected value, including null and values no mounted Trigger has. No writable alias is exposed. */
-  readonly value: Signal<string | null> = this.#context.value;
-  /** Effective root disabled policy. External Options/model writes remain authoritative while disabled. */
-  readonly disabled: Signal<boolean> = this.#context.disabled;
-  /** Effective list orientation. */
-  readonly orientation: Signal<OrigamiTabsOrientation> = this.#context.orientation;
-  /** Effective activation policy. */
-  readonly activation: Signal<OrigamiTabsActivation> = this.#context.activation;
+  /** Effective key, or null when no tab is selected. */
+  readonly value: Signal<string | null> = inject(TabsContext).value;
 }
 
 /**
- * Tabs root: owns one selected value for its Triggers and Panels through nearest logical
- * Angular DI; keyboard focus follows rendered DOM order. While the value is null
- * or no mounted Trigger has it, no Trigger is selected; a Panel shows whenever its value is the
- * root value. The model is never written without user action.
- * Root `data-orientation` and `data-disabled` reflect effective Options. Consumers own the
- * List's accessible name, Trigger labels, Panel content and styling. A Tabs root inside a
- * Panel is independent of its ancestor.
+ * Groups one List with the Panels its Triggers select. Supply an enabled key whenever
+ * there are enabled Triggers, including when removing or disabling the selected tab.
  *
  * @example
  * ```html
- * <section ogTabs [(value)]="view">
- *   <div ogTabsList aria-label="Demo views">
- *     <button ogTabsTrigger value="output">Output</button>
- *     <button ogTabsTrigger value="source">Source</button>
+ * <section ogTabs value="summary">
+ *   <div ogTabsList aria-label="Report">
+ *     <button ogTabsTrigger value="summary">Summary</button>
+ *     <button ogTabsTrigger value="details">Details</button>
  *   </div>
- *   <div ogTabsPanel value="output">…</div>
- *   <div ogTabsPanel value="source">…</div>
+ *   <div ogTabsPanel value="summary">Totals</div>
+ *   <div ogTabsPanel value="details">Entries</div>
  * </section>
  * ```
  */
 @Directive({
   selector: "[ogTabs]",
   exportAs: "ogTabs",
-  providers: [
-    TabsContext,
-    OrigamiTabsState,
-    ɵOrigamiRovingFocusContext,
-    ɵOrigamiRovingFocusOptions.provideFactory(() => {
-      const context = inject(TabsContext);
-
-      return {
-        orientation: context.orientation,
-        preferred: computed(() => {
-          const value = context.value();
-
-          if (value === null) {
-            return [];
-          }
-
-          return [value];
-        }),
-        rovingTabIndex: true,
-      };
-    }),
-    OrigamiTabsOptions.provideExisting(() => OrigamiTabs),
-  ],
+  providers: [TabsContext, OrigamiTabsState, OrigamiTabsOptions.provideExisting(() => OrigamiTabs)],
   host: {
-    "[attr.data-orientation]": "effectiveOrientation()",
-    "[attr.data-disabled]": "disabledAttribute()",
+    "[id]": "props().id",
+    "[attr.data-scope]": "props()['data-scope']",
+    "[attr.data-part]": "props()['data-part']",
+    "[attr.data-orientation]": "props()['data-orientation']",
+    "[attr.data-focus]": "props()['data-focus']",
   },
 })
 export class OrigamiTabs implements OrigamiTabsOptions {
-  /**
-   * Own selection model, default null; `valueChange` emits user selections written to this model.
-   * Replaced Options supply effective selection instead and do not fabricate this output.
-   */
+  /** Selected key, initially null. Replacement Options can supply selection instead. */
   readonly value = model<string | null>(null);
-  /** Own disabled input, default false with boolean-attribute coercion; replaced Options supply effective policy instead. */
-  readonly disabled = input(false, { transform: booleanAttribute });
-  /** Own orientation input, default `horizontal`; replaced Options supply effective orientation instead. */
+  /** List axis, horizontal by default. */
   readonly orientation = input<OrigamiTabsOrientation>("horizontal");
-  /** Own activation input, default `automatic`; replaced Options supply effective activation instead. */
-  readonly activation = input<OrigamiTabsActivation>("automatic");
-  /** This root's readonly effective Options observation, shared with its descendants. */
+  /** Keyboard selection policy, automatic by default. */
+  readonly activationMode = input<OrigamiTabsActivationMode>("automatic");
+  /** Effective selection for template and directive consumers. */
   readonly state = inject(OrigamiTabsState);
 
   readonly #context = inject(TabsContext);
-
-  /** @internal Effective orientation host marker. */
-  protected readonly effectiveOrientation = this.#context.orientation;
-  /** @internal Readonly disabled host marker. */
-  protected readonly disabledAttribute = this.#context.disabledAttribute;
+  /** @internal Root attributes from the current machine snapshot. */
+  protected readonly props = computed(() => this.#context.api().getRootProps());
 }

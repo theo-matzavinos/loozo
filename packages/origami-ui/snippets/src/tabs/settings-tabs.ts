@@ -1,19 +1,11 @@
-import {
-  Directive,
-  Service,
-  booleanAttribute,
-  computed,
-  inject,
-  input,
-  signal,
-} from "@angular/core";
+import { Directive, Service, inject, input, signal } from "@angular/core";
 import {
   OrigamiTabs,
   OrigamiTabsOptions,
   OrigamiTabsTrigger,
   OrigamiTabsTriggerOptions,
   type OrigamiTabsOrientation,
-  type OrigamiTabsActivation,
+  type OrigamiTabsActivationMode,
 } from "@loozo/origami-ui/tabs";
 
 @Service()
@@ -33,16 +25,15 @@ export class SettingsNavigation {
 
       return {
         value: navigation.section,
-        disabled: navigation.saving,
         orientation: signal<OrigamiTabsOrientation>("vertical"),
-        activation: signal<OrigamiTabsActivation>("manual"),
+        activationMode: signal<OrigamiTabsActivationMode>("manual"),
       };
     }),
   ],
 })
 export class SettingsTabs {}
 
-// A Trigger whose ID is derived from its value, so links and tests can target it.
+// Disable each tab while its settings are being saved.
 @Directive({
   selector: "button[appSettingsTab]",
   hostDirectives: [{ directive: OrigamiTabsTrigger, inputs: ["value: appSettingsTab"] }],
@@ -50,7 +41,5 @@ export class SettingsTabs {}
 })
 export class SettingsTab implements OrigamiTabsTriggerOptions {
   readonly value = input.required<string>({ alias: "appSettingsTab" });
-  readonly disabled = input(false, { transform: booleanAttribute });
-  readonly focusableWhenDisabled = signal(false);
-  readonly id = computed(() => `settings-tab-${this.value()}`);
+  readonly disabled = inject(SettingsNavigation).saving;
 }

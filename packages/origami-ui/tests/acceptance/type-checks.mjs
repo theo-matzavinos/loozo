@@ -102,7 +102,7 @@ import { OrigamiCollapsibleOptions, OrigamiCollapsibleTriggerOptions, OrigamiCol
 import { OrigamiAccordionOptions, OrigamiAccordionSingleOptions, OrigamiAccordionMultipleOptions, OrigamiAccordionItemOptions, OrigamiAccordionTriggerOptions, OrigamiAccordionPanelOptions } from '@loozo/origami-ui/accordion';
 import { OrigamiPopoverOptions, OrigamiPopoverTriggerOptions, OrigamiPopoverAnchorOptions, OrigamiPopoverContentOptions, type OrigamiPopoverContentState } from '@loozo/origami-ui/popover';
 import { OrigamiToggleOptions } from '@loozo/origami-ui/toggle';
-import { OrigamiTabsOptions, OrigamiTabsTriggerOptions, OrigamiTabsPanelOptions, type OrigamiTabsOrientation, type OrigamiTabsActivation } from '@loozo/origami-ui/tabs';
+import { OrigamiTabsOptions, OrigamiTabsTriggerOptions, OrigamiTabsPanelOptions, type OrigamiTabsOrientation, type OrigamiTabsActivationMode } from '@loozo/origami-ui/tabs';
 import { OrigamiToggleGroupSingleOptions, OrigamiToggleGroupMultipleOptions, OrigamiToggleGroupItemOptions, type OrigamiToggleGroupOrientation } from '@loozo/origami-ui/toggle-group';
 import { OrigamiToolbarOptions, type OrigamiToolbarOrientation } from '@loozo/origami-ui/toolbar';
 import { OrigamiRadioGroupOptions, OrigamiRadioGroupItemOptions } from '@loozo/origami-ui/radio-group';
@@ -240,17 +240,17 @@ OrigamiToggleOptions.provideFactory(() => ({checked: signal(false), disabled: si
 // @ts-expect-error a Toggle factory must supply id
 OrigamiToggleOptions.provideFactory(() => ({checked: signal(false), disabled: signal(false), focusableWhenDisabled: signal(false)}));
 // @ts-expect-error Tabs value must be writable
-OrigamiTabsOptions.provideFactory(() => ({value: computed<string | null>(() => null), disabled: signal(false), orientation: signal<OrigamiTabsOrientation>('horizontal'), activation: signal<OrigamiTabsActivation>('automatic')}));
+OrigamiTabsOptions.provideFactory(() => ({value: computed<string | null>(() => null), orientation: signal<OrigamiTabsOrientation>('horizontal'), activationMode: signal<OrigamiTabsActivationMode>('automatic')}));
 // @ts-expect-error Tabs orientation is horizontal or vertical
-OrigamiTabsOptions.provideFactory(() => ({value: signal<string | null>(null), disabled: signal(false), orientation: signal('diagonal'), activation: signal<OrigamiTabsActivation>('automatic')}));
-// @ts-expect-error a Tabs factory must supply activation
-OrigamiTabsOptions.provideFactory(() => ({value: signal<string | null>(null), disabled: signal(false), orientation: signal<OrigamiTabsOrientation>('horizontal')}));
+OrigamiTabsOptions.provideFactory(() => ({value: signal<string | null>(null), orientation: signal('diagonal'), activationMode: signal<OrigamiTabsActivationMode>('automatic')}));
+// @ts-expect-error a Tabs factory must supply activationMode
+OrigamiTabsOptions.provideFactory(() => ({value: signal<string | null>(null), orientation: signal<OrigamiTabsOrientation>('horizontal')}));
 // @ts-expect-error a Tabs Trigger factory must supply disabled
-OrigamiTabsTriggerOptions.provideFactory(() => ({value: signal('billing'), id: signal('billing-tab'), focusableWhenDisabled: signal(false)}));
-// @ts-expect-error a Tabs Trigger factory must supply focusableWhenDisabled
-OrigamiTabsTriggerOptions.provideFactory(() => ({value: signal('billing'), id: signal('billing-tab'), disabled: signal(false)}));
+OrigamiTabsTriggerOptions.provideFactory(() => ({value: signal('billing')}));
+// @ts-expect-error a Tabs Trigger factory must supply value
+OrigamiTabsTriggerOptions.provideFactory(() => ({disabled: signal(false)}));
 // @ts-expect-error a Tabs Panel factory must supply value
-OrigamiTabsPanelOptions.provideFactory(() => ({id: signal('billing-panel')}));
+OrigamiTabsPanelOptions.provideFactory(() => ({}));
 // @ts-expect-error ToggleGroup Single value must be writable
 OrigamiToggleGroupSingleOptions.provideFactory(() => ({value: computed<string | null>(() => null), disabled: signal(false), orientation: signal<OrigamiToggleGroupOrientation>('horizontal'), deselectable: signal(false)}));
 // @ts-expect-error ToggleGroup orientation is horizontal or vertical
@@ -1199,7 +1199,7 @@ class WrongPresent { readonly present = signal(1); }
 class WrongRoot { readonly expanded = signal(1); readonly disabled = signal(false); readonly hiding = signal<OrigamiCollapsibleHiding>('hidden'); }
 class WrongIdentity { readonly id = signal(7); }
 class WrongToggle { readonly checked = signal(1); readonly disabled = signal(false); readonly focusableWhenDisabled = signal(false); readonly id = signal('bold'); }
-class WrongTabsTrigger { readonly value = signal(1); readonly id = signal('tab'); readonly disabled = signal(false); readonly focusableWhenDisabled = signal(false); }
+class WrongTabsTrigger { readonly value = signal(1); readonly disabled = signal(false); }
 class WrongAccordionItem { readonly value = signal('billing'); readonly disabled = signal('no'); readonly hiding = signal<OrigamiCollapsibleHiding>('hidden'); }
 class WrongToggleGroupItem { readonly value = signal(1); readonly disabled = signal(false); readonly focusableWhenDisabled = signal(false); readonly id = signal('bold'); }
 class WrongButton { readonly disabled = signal(false); readonly focusableWhenDisabled = signal('no'); }
@@ -1324,10 +1324,10 @@ export const providers: Provider[] = [
   OrigamiPopoverContentOptions.provideFactory(() => ({id: signal('content'), side: signal<OrigamiPopoverSide>('block-end'), align: signal<OrigamiPopoverAlign>('start'), gap: signal(8)})),
   OrigamiToggleOptions.provideFactory(() => ({checked: signal(false), disabled: computed(() => false), focusableWhenDisabled: signal(false), id: computed(() => 'bold')})),
   OrigamiToggleOptions.provideExisting(() => compatibleClass<OrigamiToggleOptions>()),
-  OrigamiTabsOptions.provideFactory(() => ({value: signal<string | null>('billing'), disabled: computed(() => false), orientation: signal<OrigamiTabsOrientation>('vertical'), activation: signal<OrigamiTabsActivation>('manual')})),
+  OrigamiTabsOptions.provideFactory(() => ({value: signal<string | null>('billing'), orientation: signal<OrigamiTabsOrientation>('vertical'), activationMode: signal<OrigamiTabsActivationMode>('manual')})),
   OrigamiTabsOptions.provideExisting(() => compatibleClass<OrigamiTabsOptions>()),
-  OrigamiTabsTriggerOptions.provideFactory(() => ({value: signal('billing'), id: signal('billing-tab'), disabled: computed(() => false), focusableWhenDisabled: signal(false)})),
-  OrigamiTabsPanelOptions.provideFactory(() => ({value: signal('billing'), id: signal('billing-panel')})),
+  OrigamiTabsTriggerOptions.provideFactory(() => ({value: signal('billing'), disabled: computed(() => false)})),
+  OrigamiTabsPanelOptions.provideFactory(() => ({value: signal('billing')})),
   OrigamiTabsPanelOptions.provideExisting(() => compatibleClass<OrigamiTabsPanelOptions>()),
   OrigamiToggleGroupSingleOptions.provideFactory(() => ({value: signal<string | null>('start'), disabled: computed(() => false), orientation: signal<OrigamiToggleGroupOrientation>('vertical'), deselectable: signal(true)})),
   OrigamiToggleGroupSingleOptions.provideExisting(() => compatibleClass<OrigamiToggleGroupSingleOptions>()),
@@ -2391,7 +2391,7 @@ const templates = [
   {
     name: "tabs-positive",
     family: "tabs",
-    template: `<section ogTabs [(value)]="selected" orientation="vertical" activation="manual" disabled (valueChange)="valueOutput($event)"><div ogTabsList aria-label="Sections"><button ogTabsTrigger value="one" disabled>One</button></div><div ogTabsPanel value="one">One</div></section>`,
+    template: `<section ogTabs [(value)]="selected" orientation="vertical" activationMode="manual" (valueChange)="valueOutput($event)"><div ogTabsList aria-label="Sections"><button ogTabsTrigger value="one" disabled>One</button></div><div ogTabsPanel value="one">One</div></section>`,
   },
   {
     name: "tabs-indicator-positive",
@@ -2441,11 +2441,11 @@ const templates = [
   {
     name: "tabs-activation",
     family: "tabs",
-    template: `<section ogTabs activation="auto"></section>`,
+    template: `<section ogTabs activationMode="auto"></section>`,
     expected: {
       code: 2322,
-      span: "activation",
-      message: /Type '"auto"' is not assignable to type 'OrigamiTabsActivation'/,
+      span: "activationMode",
+      message: /Type '"auto"' is not assignable to type 'OrigamiTabsActivationMode'/,
     },
   },
   {

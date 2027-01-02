@@ -64,7 +64,7 @@ export const inventory = {
     "OrigamiTabsPanelOptions",
     "OrigamiTabsIndicator",
     "OrigamiTabsOrientation",
-    "OrigamiTabsActivation",
+    "OrigamiTabsActivationMode",
   ],
   "toggle-group": [
     "OrigamiToggleGroupSingle",
@@ -571,7 +571,7 @@ export const typeOnly = new Set([
   "OrigamiPopoverSide",
   "OrigamiPopoverAlign",
   "OrigamiTabsOrientation",
-  "OrigamiTabsActivation",
+  "OrigamiTabsActivationMode",
   "OrigamiSliderOrientation",
   "OrigamiSplitterLayout",
   "OrigamiSplitterOrientation",

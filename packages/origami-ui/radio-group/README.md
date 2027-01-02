@@ -50,7 +50,7 @@ Only one item is in the Tab order (`tabindex="0"`): the focused one while focus 
 
 [src/radio-group/segmented-speed.ts](../snippets/src/radio-group/segmented-speed.ts "both")
 
-It works like the [Tabs Indicator](../tabs/README.md#indicator), reading "checked item" for "selected Trigger": the same element rules, `--og-indicator-*` variables and `pointer-events: none`, the Indicator's parent as its frame, the same update timing and the same motion and server-rendering behavior. It shows only while exactly one registered item is checked and that item has a box, so `null`, a value no item has and two items with the checked value hide it, even when one of the two is `display: none`. It has no `data-orientation`.
+It works like the [ToggleGroup Indicator](../toggle-group/README.md#indicator), reading "checked item" for "pressed item": the same element rules, `--og-indicator-*` variables and `pointer-events: none`, the Indicator's parent as its frame, the same update timing and the same motion and server-rendering behavior. It shows only while exactly one registered item is checked and that item has a box, so `null`, a value no item has and two items with the checked value hide it, even when one of the two is `display: none`. It has no `data-orientation`.
 
 Before hydration, style the checked item while the Indicator is hidden, as the snippet does: `.segments:has(> .pill[hidden]) > [data-checked] { … }`. Put the Indicator on its own element, never on one that already has another Indicator or a part that sets `hidden`. Outside a root, Angular DI fails.
 

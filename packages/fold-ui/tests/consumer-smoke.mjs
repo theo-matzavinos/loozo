@@ -17,9 +17,9 @@ const app = process.argv[2];
 assert.ok(app, "Usage: node tests/consumer-smoke.mjs <app directory>");
 
 function openingTag(html, id) {
-  const match = new RegExp(`<[a-z][a-z0-9]*\\b[^>]*\\bid="${id}"[^>]*>`).exec(html);
+  const match = new RegExp(`<[a-z][a-z0-9]*\\b[^>]*\\s(?:id|data-testid)="${id}"[^>]*>`).exec(html);
 
-  assert.ok(match, `the server HTML has no element with id "${id}"`);
+  assert.ok(match, `the server HTML has no element matching "${id}"`);
 
   return match[0];
 }
@@ -3831,7 +3831,7 @@ try {
       for (const id of ids) {
         let text = null;
 
-        for (const node of document.getElementById(id).childNodes) {
+        for (const node of document.querySelector(`[data-testid="${id}"]`).childNodes) {
           if (node.nodeType === Node.TEXT_NODE && node.textContent.trim() !== "") {
             text = node;
             break;
@@ -3857,22 +3857,22 @@ try {
   const tabsLook = await page.evaluate(() => {
     const style = (selector, pseudo) => getComputedStyle(document.querySelector(selector), pseudo);
     const dot = (id) => {
-      const indicator = style(`#${id} > [data-slot=tabs-indicator]`);
+      const indicator = style(`[data-testid="${id}"] > [data-slot=tabs-indicator]`);
 
       return `${indicator.display} ${indicator.visibility}`;
     };
-    const rect = (id) => document.getElementById(id).getBoundingClientRect();
+    const rect = (id) => document.querySelector(`[data-testid="${id}"]`).getBoundingClientRect();
 
     return {
-      selected: `${style("#tab-all").fontWeight} ${style("#tab-all").color}`,
-      unselected: `${style("#tab-reports").fontWeight} ${style("#tab-reports").color}`,
-      underline: `${style("#tab-all", "::after").borderBottomWidth} ${style("#tab-all", "::after").borderBottomStyle} ${style("#tab-all", "::after").borderBottomColor}`,
-      unselectedAfter: style("#tab-reports", "::after").content,
+      selected: `${style("[data-testid=tab-all]").fontWeight} ${style("[data-testid=tab-all]").color}`,
+      unselected: `${style("[data-testid=tab-reports]").fontWeight} ${style("[data-testid=tab-reports]").color}`,
+      underline: `${style("[data-testid=tab-all]", "::after").borderBottomWidth} ${style("[data-testid=tab-all]", "::after").borderBottomStyle} ${style("[data-testid=tab-all]", "::after").borderBottomColor}`,
+      unselectedAfter: style("[data-testid=tab-reports]", "::after").content,
       flushUnderline: Math.abs(rect("tabs-list").bottom - 1 - rect("tab-all").bottom) < 0.5,
-      height: style("#tab-all").height,
-      listGap: style("#tabs-list").columnGap,
-      baseline: `${style("#tabs-list").borderBottomWidth} ${style("#tabs-list").borderBottomColor}`,
-      disabled: style("#tab-archived").opacity,
+      height: style("[data-testid=tab-all]").height,
+      listGap: style("[data-testid=tabs-list]").columnGap,
+      baseline: `${style("[data-testid=tabs-list]").borderBottomWidth} ${style("[data-testid=tabs-list]").borderBottomColor}`,
+      disabled: style("[data-testid=tab-archived]").opacity,
       dots: [
         "tab-all",
         "tab-drafts",
@@ -3882,10 +3882,10 @@ try {
         "inner-ended",
       ].map(dot),
       verticalDots: ["vtab-profile", "vtab-security", "vtab-billing", "vtab-team"].map(dot),
-      verticalList: `${style("#vtabs-list").flexDirection} ${style("#vtabs-list").borderRightWidth} ${style("#vtabs-list").borderBottomWidth}`,
-      verticalBar: `${style("#vtab-profile", "::after").borderRightWidth} ${style("#vtab-profile", "::after").borderBottomWidth}`,
+      verticalList: `${style("[data-testid=vtabs-list]").flexDirection} ${style("[data-testid=vtabs-list]").borderRightWidth} ${style("[data-testid=vtabs-list]").borderBottomWidth}`,
+      verticalBar: `${style("[data-testid=vtab-profile]", "::after").borderRightWidth} ${style("[data-testid=vtab-profile]", "::after").borderBottomWidth}`,
       verticalWidth: Math.abs(rect("vtab-security").width - (rect("vtabs-list").width - 1)) < 0.5,
-      hiddenGrid: style("#panel-drafts").display,
+      hiddenGrid: style("[data-testid=panel-drafts]").display,
     };
   });
 
@@ -3920,9 +3920,9 @@ try {
 
   // The keys: ArrowRight selects the next tab, moving only the label that lost the dot; the next
   // skips the disabled tab. Tab reaches the Panel's ring; a pointer click on a Panel shows none.
-  await page.click("#tab-all");
+  await page.click("[data-testid=tab-all]");
   await page.keyboard.press("ArrowRight");
-  await until("tab-drafts", "aria-selected", "true");
+  await expect(page.getByTestId("tab-drafts")).toHaveAttribute("aria-selected", "true");
   await rendered();
 
   const afterArrow = await labelEdges(["tab-all", "tab-drafts", "tab-archived", "tab-reports"]);
@@ -3939,21 +3939,21 @@ try {
     1,
     "label 3 after ArrowRight",
   );
-  assert.equal(await activeId(), "tab-drafts");
-  assert.deepEqual(await outline("#tab-drafts"), ringOutline("rgb(76, 196, 111)"));
+  await expect(page.getByTestId("tab-drafts")).toBeFocused();
+  assert.deepEqual(await outline("[data-testid=tab-drafts]"), ringOutline("rgb(76, 196, 111)"));
 
   await page.keyboard.press("ArrowRight");
-  await until("tab-reports", "aria-selected", "true");
-  assert.equal(await activeId(), "tab-reports");
+  await expect(page.getByTestId("tab-reports")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("tab-reports")).toBeFocused();
   await page.waitForSelector("#reports-body");
   await page.keyboard.press("Tab");
-  assert.equal(await activeId(), "panel-reports");
-  assert.deepEqual(await outline("#panel-reports"), ringOutline("rgb(76, 196, 111)"));
+  await expect(page.getByTestId("panel-reports")).toBeFocused();
+  assert.deepEqual(await outline("[data-testid=panel-reports]"), ringOutline("rgb(76, 196, 111)"));
 
-  await page.click("#vpanel-profile");
+  await page.click("[data-testid=vpanel-profile]");
   assert.deepEqual(
     await page.evaluate(() => {
-      const panel = document.getElementById("vpanel-profile");
+      const panel = document.querySelector('[data-testid="vpanel-profile"]');
 
       return [document.activeElement === panel, panel.matches(":focus-visible")];
     }),
@@ -3964,9 +3964,9 @@ try {
   const verticalIds = ["vtab-profile", "vtab-security", "vtab-billing", "vtab-team"];
   const beforeDown = await labelEdges(verticalIds);
 
-  await page.click("#vtab-profile");
+  await page.click("[data-testid=vtab-profile]");
   await page.keyboard.press("ArrowDown");
-  await until("vtab-security", "aria-selected", "true");
+  await expect(page.getByTestId("vtab-security")).toHaveAttribute("aria-selected", "true");
   await rendered();
 
   const afterDown = await labelEdges(verticalIds);
@@ -3976,12 +3976,13 @@ try {
     near(afterDown[id].left - beforeDown[id].left, 0, 1, `${id} after ArrowDown`);
   }
 
-  // The focusable disabled tab takes focus without being selected.
+  // Both disabled buttons are skipped when navigation wraps.
   await page.keyboard.press("ArrowDown");
-  assert.equal(await activeId(), "vtab-billing");
-  assert.equal(await attribute("vtab-billing", "aria-disabled"), "true");
-  assert.equal(await attribute("vtab-billing", "aria-selected"), "false");
-  assert.equal((await styleOf("#vtab-billing", ["opacity"])).opacity, "0.5");
+  await page.waitForSelector('[data-testid="vtab-profile"][aria-selected="true"]');
+  await expect(page.getByTestId("vtab-profile")).toBeFocused();
+  assert.equal(await page.getByTestId("vtab-billing").getAttribute("aria-disabled"), "true");
+  assert.equal(await page.getByTestId("vtab-billing").getAttribute("aria-selected"), "false");
+  assert.equal((await styleOf("[data-testid=vtab-billing]", ["opacity"])).opacity, "0.5");
 
   // Tooltip, from a fresh page: a resting mouse opens it, without a fixed sleep.
   const opened = (id, timeout = 5000) =>
@@ -4214,14 +4215,14 @@ try {
 
   const forcedTabs = await page.evaluate(() => {
     const style = (selector, pseudo) => getComputedStyle(document.querySelector(selector), pseudo);
-    const after = style("#tab-all", "::after");
+    const after = style("[data-testid=tab-all]", "::after");
 
     return {
       underline: `${after.borderBottomWidth} ${after.borderBottomStyle}`,
       underlineColor: after.borderBottomColor,
-      dot: style("#tab-all > [data-slot=tabs-indicator]").backgroundColor,
-      disabled: style("#tab-archived").color,
-      focusableDisabled: style("#vtab-billing").color,
+      dot: style("[data-testid=tab-all] > [data-slot=tabs-indicator]").backgroundColor,
+      disabled: style("[data-testid=tab-archived]").color,
+      verticalDisabled: style("[data-testid=vtab-billing]").color,
     };
   });
 
@@ -4229,15 +4230,18 @@ try {
   assert.match(forcedTabs.underlineColor, /^rgb\(/, "the forced underline is opaque");
   assert.equal(forcedTabs.dot, systemColors.canvasText);
   assert.equal(forcedTabs.disabled, systemColors.grayText);
-  assert.equal(forcedTabs.focusableDisabled, systemColors.grayText);
+  assert.equal(forcedTabs.verticalDisabled, systemColors.grayText);
 
-  await page.click("#tab-all");
+  await page.click("[data-testid=tab-all]");
   await page.keyboard.press("ArrowRight");
-  await until("tab-drafts", "aria-selected", "true");
-  assert.deepEqual(await outline("#tab-drafts"), ringOutline(systemColors.highlight));
+  await expect(page.getByTestId("tab-drafts")).toHaveAttribute("aria-selected", "true");
+  assert.deepEqual(await outline("[data-testid=tab-drafts]"), ringOutline(systemColors.highlight));
   await page.keyboard.press("Tab");
-  assert.equal(await activeId(), "panel-drafts");
-  assert.deepEqual(await outline("#panel-drafts"), ringOutline(systemColors.highlight));
+  await expect(page.getByTestId("panel-drafts")).toBeFocused();
+  assert.deepEqual(
+    await outline("[data-testid=panel-drafts]"),
+    ringOutline(systemColors.highlight),
+  );
 
   await page.focus("#tip-save-trigger");
   await page.keyboard.press("Tab");
@@ -8226,7 +8230,7 @@ try {
       assert.equal(look.cursor, "not-allowed", `forced ${id}`);
       assert.equal(look.opacity, "0.5", `forced ${id}`);
       assert.equal((await styleOf(`#${id}`, ["opacity"])).opacity, "1", `forced ${id} root`);
-      // Natively disabled or only focusable-disabled, the text is GrayText, like a TabsTrigger.
+      // Natively disabled or only focusable-disabled, the text is GrayText.
       assert.equal(
         (await styleOf(trigger(id), ["color"])).color,
         systemColors.grayText,

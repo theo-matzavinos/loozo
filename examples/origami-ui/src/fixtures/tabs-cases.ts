@@ -20,25 +20,37 @@ export class TabsProbe {
   imports: [OrigamiTabs, OrigamiTabsList, OrigamiTabsTrigger, OrigamiTabsPanel, TabsProbe],
   template: `
     <h2>Manual vertical Tabs</h2>
+    <button type="button" data-testid="before-manual" (click)="manual.set('security')">
+      Select Security
+    </button>
     <section
       ogTabs
       [(value)]="manual"
       orientation="vertical"
-      activation="manual"
+      activationMode="manual"
       (valueChange)="manualOutputs.update(increment)"
       data-tabs-case="manual"
     >
       <div ogTabsList aria-label="Settings" data-role="list">
         <button ogTabsTrigger value="profile" data-role="profile">Profile</button>
         <button ogTabsTrigger value="billing" disabled data-role="billing">Billing</button>
-        <button ogTabsTrigger value="security" data-role="security">Security</button>
+        @if (showSecurity()) {
+          <button ogTabsTrigger value="security" data-role="security">Security</button>
+        }
       </div>
-      <div ogTabsPanel value="profile" data-role="panel-profile">Profile settings</div>
+      <div ogTabsPanel value="profile" data-role="panel-profile">
+        Profile settings <button type="button">Edit profile</button>
+      </div>
       <div ogTabsPanel value="billing" data-role="panel-billing">Billing settings</div>
-      <div ogTabsPanel value="security" data-role="panel-security">Security settings</div>
+      <div ogTabsPanel value="security" data-role="panel-security">
+        Security settings <button type="button" tabindex="-1">Edit security</button>
+      </div>
       <output data-role="value">{{ manual() }}</output>
       <output data-role="outputs">{{ manualOutputs() }}</output>
     </section>
+    <button type="button" data-testid="remove-security" (click)="showSecurity.set(false)">
+      Remove Security
+    </button>
     <button type="button" data-testid="manual-tabs-after">After manual Tabs</button>
 
     <h2>Right-to-left Tabs</h2>
@@ -46,16 +58,21 @@ export class TabsProbe {
       <section ogTabs [(value)]="rtl" data-tabs-case="rtl">
         <div ogTabsList aria-label="Right-to-left" data-role="list">
           <button ogTabsTrigger value="first" data-role="first">First</button>
-          <button ogTabsTrigger value="second" data-role="second">Second</button>
+          <button ogTabsTrigger value="monthly-reports" data-role="second">Monthly reports</button>
           <button ogTabsTrigger value="third" data-role="third">Third</button>
         </div>
+        <div ogTabsPanel value="first">First content</div>
+        <div ogTabsPanel value="monthly-reports">Reports</div>
+        <div ogTabsPanel value="third">Third content</div>
         <output data-role="value">{{ rtl() }}</output>
       </section>
       <section ogTabs [(value)]="rtlVertical" orientation="vertical" data-tabs-case="rtl-vertical">
         <div ogTabsList aria-label="Right-to-left vertical" data-role="list">
           <button ogTabsTrigger value="first" data-role="first">First</button>
-          <button ogTabsTrigger value="second" data-role="second">Second</button>
+          <button ogTabsTrigger value="monthly-reports" data-role="second">Monthly reports</button>
         </div>
+        <div ogTabsPanel value="first">First content</div>
+        <div ogTabsPanel value="monthly-reports">Reports</div>
         <output data-role="value">{{ rtlVertical() }}</output>
       </section>
     </div>
@@ -75,6 +92,7 @@ export class TabsProbe {
           <div ogTabsPanel value="x" tabsProbe #innerProbe="tabsProbe" data-role="inner-panel-x">
             Inner X content
           </div>
+          <div ogTabsPanel value="y">Inner Y content</div>
           <output data-role="inner-shared">{{ innerTabs.state === innerProbe.state }}</output>
           <output data-role="independent">{{ innerTabs.state !== outerTabs.state }}</output>
         </section>
@@ -87,6 +105,7 @@ export class TabsProbe {
 })
 export class TabsCases {
   readonly manual = signal<string | null>("profile");
+  readonly showSecurity = signal(true);
   readonly manualOutputs = signal(0);
   readonly rtl = signal<string | null>("first");
   readonly rtlVertical = signal<string | null>("first");

@@ -146,65 +146,50 @@ export class CollectionObservation {
 
     <section>
       <h2>Tabs</h2>
-      <button type="button" data-testid="disable-tabs" (click)="tabsDisabled.set(!tabsDisabled())">
+      <button type="button" data-testid="disable-tabs" (click)="toggleTabsDisabled()">
         Toggle Tabs disabled
-      </button>
-      <button
-        type="button"
-        data-testid="disable-billing-tab"
-        (click)="toggleTabDisabled('billing')"
-      >
-        Toggle billing tab disabled
       </button>
       <button type="button" data-testid="script-tab" (click)="tab.set('security')">
         Select security from consumer
       </button>
-      <button type="button" data-testid="script-tab-null" (click)="tab.set(null)">
-        Select nothing
-      </button>
-      <button type="button" data-testid="script-tab-unknown" (click)="tab.set('unmounted')">
-        Select an unknown value
-      </button>
-      <button type="button" data-testid="remove-security-tab" (click)="removeTab('security')">
-        Remove security tab
-      </button>
-      <button type="button" data-testid="reverse-tabs" (click)="reverseTabs()">Reverse tabs</button>
-      <button type="button" data-testid="restore-tabs" (click)="restoreTabs()">Restore tabs</button>
       <button
         type="button"
-        data-testid="billing-panel-mount"
-        (click)="billingPanelMounted.set(!billingPanelMounted())"
+        data-testid="script-tab-null"
+        (click)="tabsDisabled.set(true); tab.set(null)"
       >
-        Mount billing panel
+        Disable all and clear selection
       </button>
       <form (submit)="$event.preventDefault(); tabSubmits.update(increment)">
         <div
           ogTabs
           #tabs="ogTabs"
           [(value)]="tab"
-          [disabled]="tabsDisabled()"
           (valueChange)="tabOutputs.update(increment)"
           data-testid="tabs"
         >
           <div ogTabsList aria-label="Account" data-testid="tabs-list">
-            @for (key of tabKeys(); track key) {
-              <!-- Consumer-owned keys: Delete removes and D disables the focused tab. -->
-              <button
-                ogTabsTrigger
-                [value]="key"
-                [disabled]="disabledTabs().includes(key)"
-                [attr.data-testid]="'tab-' + key"
-                (keydown.delete)="removeTab(key)"
-                (keydown.d)="toggleTabDisabled(key)"
-              >
-                {{ key }}
-              </button>
-            }
+            <button
+              ogTabsTrigger
+              value="profile"
+              [disabled]="tabsDisabled()"
+              data-testid="tab-profile"
+            >
+              Profile
+            </button>
+            <button ogTabsTrigger value="billing" disabled data-testid="tab-billing">
+              Billing
+            </button>
+            <button
+              ogTabsTrigger
+              value="security"
+              [disabled]="tabsDisabled()"
+              data-testid="tab-security"
+            >
+              Security
+            </button>
           </div>
           <div ogTabsPanel value="profile" data-testid="panel-profile">Profile panel</div>
-          @if (billingPanelMounted()) {
-            <div ogTabsPanel value="billing" data-testid="panel-billing">Billing panel</div>
-          }
+          <div ogTabsPanel value="billing" data-testid="panel-billing">Billing panel</div>
           <div ogTabsPanel value="security" tabindex="-1" data-testid="panel-security">
             <button type="button">Security settings</button>
           </div>
@@ -291,7 +276,11 @@ export class CollectionObservation {
       <output data-testid="alignment-outputs">{{ alignmentOutputs() }}</output>
       <output data-testid="alignment-submits">{{ alignmentSubmits() }}</output>
 
-      <button type="button" data-testid="remove-italic-mark" (click)="markKeys.set(['bold', 'underline'])">
+      <button
+        type="button"
+        data-testid="remove-italic-mark"
+        (click)="markKeys.set(['bold', 'underline'])"
+      >
         Remove italic
       </button>
       <div
@@ -314,10 +303,18 @@ export class CollectionObservation {
 
     <section>
       <h2>Toolbar</h2>
-      <button type="button" data-testid="toolbar-redo-disable" (click)="redoDisabled.set(!redoDisabled())">
+      <button
+        type="button"
+        data-testid="toolbar-redo-disable"
+        (click)="redoDisabled.set(!redoDisabled())"
+      >
         Toggle redo disabled
       </button>
-      <button type="button" data-testid="toolbar-vertical" (click)="toolbarOrientation.set('vertical')">
+      <button
+        type="button"
+        data-testid="toolbar-vertical"
+        (click)="toolbarOrientation.set('vertical')"
+      >
         Make the toolbar vertical
       </button>
       <form (submit)="$event.preventDefault(); toolbarSubmits.update(increment)">
@@ -328,7 +325,9 @@ export class CollectionObservation {
           aria-label="Editing"
           data-testid="toolbar"
         >
-          <button ogToolbarItem data-testid="toolbar-undo" (click)="undos.update(increment)">Undo</button>
+          <button ogToolbarItem data-testid="toolbar-undo" (click)="undos.update(increment)">
+            Undo
+          </button>
           <button
             ogToolbarItem
             [disabled]="redoDisabled()"
@@ -359,10 +358,18 @@ export class CollectionObservation {
       <button type="button" data-testid="speed-standard" (click)="speed.set('standard')">
         Write standard
       </button>
-      <button type="button" data-testid="speed-disable" (click)="speedDisabled.set(!speedDisabled())">
+      <button
+        type="button"
+        data-testid="speed-disable"
+        (click)="speedDisabled.set(!speedDisabled())"
+      >
         Toggle the group disabled
       </button>
-      <button type="button" data-testid="speed-same-day" (click)="sameDayAvailable.set(!sameDayAvailable())">
+      <button
+        type="button"
+        data-testid="speed-same-day"
+        (click)="sameDayAvailable.set(!sameDayAvailable())"
+      >
         Toggle same day available
       </button>
       <form (submit)="$event.preventDefault(); speedSubmits.update(increment)">
@@ -458,10 +465,14 @@ export class CoreConsumer {
   readonly pressedOutputs = signal(0);
   readonly toggleSubmits = signal(0);
   readonly tab = signal<string | null>("profile");
-  readonly tabKeys = signal<readonly string[]>(["profile", "billing", "security"]);
-  readonly disabledTabs = signal<readonly string[]>([]);
   readonly tabsDisabled = signal(false);
-  readonly billingPanelMounted = signal(true);
+  toggleTabsDisabled(): void {
+    if (this.tabsDisabled() && this.tab() === null) {
+      this.tab.set("profile");
+    }
+    this.tabsDisabled.update((disabled) => !disabled);
+  }
+
   readonly tabOutputs = signal(0);
   readonly tabSubmits = signal(0);
   readonly alignment = signal<string | null>("start");
@@ -493,49 +504,6 @@ export class CoreConsumer {
 
     keys.reverse();
     this.itemKeys.set(keys);
-  }
-
-  toggleTabDisabled(key: string): void {
-    const disabled = this.disabledTabs();
-
-    if (disabled.includes(key)) {
-      const remaining: string[] = [];
-
-      for (const entry of disabled) {
-        if (entry !== key) {
-          remaining.push(entry);
-        }
-      }
-
-      this.disabledTabs.set(remaining);
-
-      return;
-    }
-
-    this.disabledTabs.set([...disabled, key]);
-  }
-
-  removeTab(key: string): void {
-    const remaining: string[] = [];
-
-    for (const entry of this.tabKeys()) {
-      if (entry !== key) {
-        remaining.push(entry);
-      }
-    }
-
-    this.tabKeys.set(remaining);
-  }
-
-  reverseTabs(): void {
-    const keys = [...this.tabKeys()];
-
-    keys.reverse();
-    this.tabKeys.set(keys);
-  }
-
-  restoreTabs(): void {
-    this.tabKeys.set(["profile", "billing", "security"]);
   }
 
   toggleAlignmentDisabled(key: string): void {

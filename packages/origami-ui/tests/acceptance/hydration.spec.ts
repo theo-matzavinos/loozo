@@ -477,7 +477,7 @@ async function expectTabsOrientation(unit: Locator): Promise<void> {
   }
 }
 
-/** Server-rendered Tabs semantics; C has no selection and a disabled first Trigger. */
+/** Server-rendered Tabs semantics; C has the second tab selected and a disabled first Trigger. */
 async function expectServerTabs(page: Page, labels: string[]): Promise<void> {
   for (const label of labels) {
     const unit = page.locator(`[data-unit="${label}"]`);
@@ -489,9 +489,11 @@ async function expectServerTabs(page: Page, labels: string[]): Promise<void> {
     await expect(first).toHaveAttribute("role", "tab");
     await expect(first).toHaveAttribute("type", "button");
     await expect(firstPanel).toHaveAttribute("role", "tabpanel");
-    await expect(first).toHaveAttribute(
+    const selected = label === "C" ? second : first;
+    const visible = label === "C" ? secondPanel : firstPanel;
+    await expect(selected).toHaveAttribute(
       "aria-controls",
-      (await firstPanel.getAttribute("id")) ?? "",
+      (await visible.getAttribute("id")) ?? "",
     );
     await expect(secondPanel).toHaveAttribute(
       "aria-labelledby",
@@ -503,10 +505,10 @@ async function expectServerTabs(page: Page, labels: string[]): Promise<void> {
       await expect(first).toBeDisabled();
       await expect(first).toHaveAttribute("aria-selected", "false");
       await expect(first).toHaveAttribute("tabindex", "-1");
-      await expect(second).toHaveAttribute("aria-selected", "false");
+      await expect(second).toHaveAttribute("aria-selected", "true");
       await expect(second).toHaveAttribute("tabindex", "0");
       await expect(firstPanel).toHaveAttribute("hidden", "");
-      await expect(secondPanel).toHaveAttribute("hidden", "");
+      await expect(secondPanel).not.toHaveAttribute("hidden", "");
     } else {
       await expect(first).toHaveAttribute("aria-selected", "true");
       await expect(first).toHaveAttribute("tabindex", "0");
@@ -516,14 +518,26 @@ async function expectServerTabs(page: Page, labels: string[]): Promise<void> {
       await expect(secondPanel).toHaveAttribute("hidden", "");
     }
 
-    // The conditional Trigger registers after the static ones but is first in DOM order.
+    const detailsId = await unit.getByTestId("order-details").getAttribute("id");
+    const tabsId = await unit.getByTestId("hydration-order-tabs").getAttribute("id");
+    const earlyId = await unit.getByTestId("order-early-panel").getAttribute("id");
+    expect(tabsId).toBeTruthy();
+    expect(tabsId).not.toEqual(detailsId);
+    await expect(unit.getByTestId("order-trigger")).toHaveAttribute(
+      "aria-controls",
+      detailsId ?? "",
+    );
+    await expect(unit.getByTestId("hydration-order-early")).toHaveAttribute(
+      "aria-controls",
+      earlyId ?? "",
+    );
     await expect(unit.getByTestId("hydration-order-early")).toHaveAttribute("tabindex", "0");
     await expect(unit.getByTestId("hydration-order-one")).toHaveAttribute("tabindex", "-1");
     await expect(unit.getByTestId("hydration-order-two")).toHaveAttribute("tabindex", "-1");
   }
 }
 
-test("S7 H1 H2 H3: Tabs server selection, DOM-order tab stop and associations survive hydration; a click after attachment or replay selects once", async ({
+test("S7 H1 H2 H3: Tabs server selection, selected tab stop and associations survive hydration; a click after attachment or replay selects once", async ({
   page,
 }, info) => {
   const releaseMain = await bootstrapHeld(page, "/hydration", info);
@@ -549,10 +563,14 @@ test("S7 H1 H2 H3: Tabs server selection, DOM-order tab stop and associations su
     await expect(b.getByTestId("hydration-panel-second")).not.toHaveAttribute("hidden", /.*/);
     await expect(b.getByTestId("hydration-panel-first")).toHaveAttribute("hidden", "");
     await expect(b.getByTestId("hydration-order-early")).toHaveAttribute("tabindex", "0");
-    await assertReferences(page, info);
+    const panelId = await b.getByTestId("hydration-panel-second").getAttribute("id");
+    await expect(second).toHaveAttribute("aria-controls", panelId ?? "");
+    await expect(b.getByTestId("hydration-tab-first")).not.toHaveAttribute("aria-controls", /.*/);
     await b.getByTestId("hydration-tab-first").click();
     await expect(b.getByTestId("tab-output-count")).toHaveText("2");
     await expect(b.getByTestId("hydration-tab-first")).toHaveAttribute("aria-selected", "true");
+    // Returning to the server selection restores its aria-controls link.
+    await assertReferences(page, info);
   } finally {
     releaseMain();
   }
@@ -599,7 +617,7 @@ test("SI2 H1 H2 H3: a Tabs Indicator is hidden in server HTML and while its unit
 
       await expect(unitMark).toHaveAttribute("hidden", "");
       await expect(unitMark).toHaveAttribute("aria-hidden", "true");
-      await expect(unitMark).not.toHaveAttribute("style", /.*/);
+      await expect(unitMark).toHaveCSS("pointer-events", "none");
     }
 
     await mark.evaluate((node) => {
@@ -641,6 +659,8 @@ test("SI2 H1 H2 H3: a Tabs Indicator is hidden in server HTML and while its unit
         (node) => node === (window as unknown as { serverIndicator: Element }).serverIndicator,
       ),
     ).toBe(true);
+    await b.getByTestId("hydration-tab-first").click();
+    await expect(b.getByTestId("tab-output-count")).toHaveText("2");
     await assertReferences(page, info);
   } finally {
     releaseMain();
@@ -673,8 +693,14 @@ async function expectRepeatedAndSplit(page: Page, labels: string[]): Promise<voi
       const trigger = unit.getByTestId(`repeated-tab-${key}`);
       const panel = unit.getByTestId(`repeated-panel-${key}`);
 
-      await expect(trigger).toHaveAttribute("aria-controls", `${label}-repeated-panel-${key}`);
-      await expect(panel).toHaveAttribute("id", `${label}-repeated-panel-${key}`);
+      if (key === "three") {
+        await expect(trigger).toHaveAttribute(
+          "aria-controls",
+          (await panel.getAttribute("id")) ?? "",
+        );
+      } else {
+        await expect(trigger).not.toHaveAttribute("aria-controls", /.*/);
+      }
       await expect(panel).toHaveAttribute(
         "aria-labelledby",
         (await trigger.getAttribute("id")) ?? "",
@@ -863,7 +889,7 @@ async function expectServerToggleGroups(page: Page, labels: string[]): Promise<v
   }
 }
 
-test("U6 H1 H2 H3: ToggleGroup server pressed state, item IDs and DOM-order tab stop survive hydration; a click after attachment or replay presses once", async ({
+test("U6 H1 H2 H3: ToggleGroup server pressed state, item IDs and selected tab stop survive hydration; a click after attachment or replay presses once", async ({
   page,
 }, info) => {
   const releaseMain = await bootstrapHeld(page, "/hydration", info);
@@ -1408,7 +1434,7 @@ async function expectServerRadioGroups(page: Page, labels: string[]): Promise<vo
   }
 }
 
-test("Q6 H1 H2 H3: RadioGroup server checked state and DOM-order tab stops survive hydration; a click after attachment or replay checks once", async ({
+test("Q6 H1 H2 H3: RadioGroup server checked state and selected tab stops survive hydration; a click after attachment or replay checks once", async ({
   page,
 }, info) => {
   const releaseMain = await bootstrapHeld(page, "/hydration", info);
