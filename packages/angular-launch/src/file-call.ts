@@ -69,7 +69,13 @@ async function failureOf(error: HttpErrorResponse, call: FileCall): Promise<unkn
     return error;
   }
 
-  return failureRejection(payload, error.status, call.errors, call.own, call.translate) ?? error;
+  return (
+    failureRejection(payload, error.status, {
+      declared: call.errors,
+      own: call.own,
+      translate: call.translate,
+    }) ?? error
+  );
 }
 
 /**
