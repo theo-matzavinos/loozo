@@ -37,6 +37,14 @@ export function checkKeys(
   }
 }
 
-export function has(record: object, key: PropertyKey): boolean {
-  return Object.hasOwn(record, key);
+export function checkDeclared(
+  record: Record<string, unknown>,
+  declarations: object,
+  label: string,
+): void {
+  for (const key of Object.keys(record)) {
+    if (!Object.hasOwn(declarations, key)) {
+      throw new TypeError(`Unknown ${label} key: ${key}`);
+    }
+  }
 }

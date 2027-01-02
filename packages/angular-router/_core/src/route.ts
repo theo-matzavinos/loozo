@@ -8,7 +8,7 @@ import {
   type PathCodec,
 } from "./codecs.js";
 import { isStaticSegment, parsePath, type Segment, type ValidPath } from "./path.js";
-import { checkKeys, has, ownRecord } from "./records.js";
+import { checkKeys, checkDeclared, ownRecord } from "./records.js";
 import {
   destinationRecord,
   findDestination,
@@ -151,13 +151,18 @@ function copyCodecs(value: unknown, path: boolean): Readonly<Record<string, Para
   return Object.freeze(result);
 }
 
+const redirectKeys = new Set(["to", "params", "search", "fragment"]);
+const replaceSearchKeys = new Set(["mode", "values"]);
+const replaceFragmentKeys = new Set(["mode", "value"]);
+const modeOnlyKeys = new Set(["mode"]);
+
 function snapshotRedirect(
   value: unknown,
   source: RouteMetadata,
 ): Readonly<Record<string, unknown>> {
   const redirect = ownRecord(value, "Redirect");
 
-  checkKeys(redirect, new Set(["to", "params", "search", "fragment"]), "redirect");
+  checkKeys(redirect, redirectKeys, "redirect");
 
   const destination = findDestination(redirect.to);
 
@@ -168,15 +173,19 @@ function snapshotRedirect(
   const target = destination.url;
   const mapping: Record<string, string> = Object.create(null);
 
-  if (has(redirect, "params")) {
+  if (Object.hasOwn(redirect, "params")) {
     const supplied = ownRecord(redirect.params, "Redirect params");
 
-    checkKeys(supplied, new Set(Object.keys(target.params)), "redirect params");
+    checkDeclared(supplied, target.params, "redirect params");
 
     for (const key of Object.keys(target.params)) {
       const sourceKey = supplied[key];
 
-      if (!has(supplied, key) || typeof sourceKey !== "string" || !has(source.params, sourceKey)) {
+      if (
+        !Object.hasOwn(supplied, key) ||
+        typeof sourceKey !== "string" ||
+        !Object.hasOwn(source.params, sourceKey)
+      ) {
         throw new TypeError(`Missing or invalid redirect mapping: ${key}`);
       }
 
@@ -184,7 +193,7 @@ function snapshotRedirect(
     }
   } else {
     for (const key of Object.keys(target.params)) {
-      if (!has(source.params, key)) {
+      if (!Object.hasOwn(source.params, key)) {
         throw new TypeError(`Cannot forward redirect param: ${key}`);
       }
 
@@ -196,11 +205,11 @@ function snapshotRedirect(
   let searchSnapshot: Record<string, unknown>;
 
   if (search.mode === "replace") {
-    checkKeys(search, new Set(["mode", "values"]), "redirect search");
+    checkKeys(search, replaceSearchKeys, "redirect search");
 
     const values = ownRecord(search.values, "Redirect replacement");
 
-    checkKeys(values, new Set(Object.keys(target.search)), "search values");
+    checkDeclared(values, target.search, "search values");
 
     // A structural check only: it runs no codec. Each `arrayParam` list is copied as it stands
     // now, so the caller's later edits to its own array don't change where the redirect sends
@@ -223,7 +232,7 @@ function snapshotRedirect(
 
     searchSnapshot = { mode: "replace", values: Object.freeze(captured) };
   } else if (search.mode === "preserve" || search.mode === "drop") {
-    checkKeys(search, new Set(["mode"]), "redirect search");
+    checkKeys(search, modeOnlyKeys, "redirect search");
     searchSnapshot = { mode: search.mode };
   } else {
     throw new TypeError("Invalid redirect search policy");
@@ -232,13 +241,13 @@ function snapshotRedirect(
   const fragment = ownRecord(redirect.fragment, "Redirect fragment");
 
   if (fragment.mode === "replace") {
-    checkKeys(fragment, new Set(["mode", "value"]), "redirect fragment");
+    checkKeys(fragment, replaceFragmentKeys, "redirect fragment");
 
     if (typeof fragment.value !== "string" || !target.fragments.includes(fragment.value)) {
       throw new TypeError("Redirect fragment must belong to target declaration");
     }
   } else if (fragment.mode === "preserve" || fragment.mode === "drop") {
-    checkKeys(fragment, new Set(["mode"]), "redirect fragment");
+    checkKeys(fragment, modeOnlyKeys, "redirect fragment");
   } else {
     throw new TypeError("Invalid redirect fragment policy");
   }
@@ -289,7 +298,7 @@ function ownOutlet(
   inherited: Omit<UrlMetadata, "parent"> | undefined,
   localSegments: readonly Segment[],
 ): string | undefined {
-  if (!has(supplied, "outlet")) {
+  if (!Object.hasOwn(supplied, "outlet")) {
     return undefined;
   }
 
@@ -324,7 +333,7 @@ function checkInheritedSearch(
   key: string,
   inherited: Omit<UrlMetadata, "parent"> | undefined,
 ): void {
-  if (inherited && has(inherited.search, key)) {
+  if (inherited && Object.hasOwn(inherited.search, key)) {
     throw new TypeError(`Inherited search already owned: ${key}`);
   }
 }
@@ -388,7 +397,7 @@ function ownerPath(
 ): string {
   let facts = inheritedOf(parent);
 
-  while (!has(facts.localSearch, key) && facts.parent !== undefined) {
+  while (!Object.hasOwn(facts.localSearch, key) && facts.parent !== undefined) {
     facts = inheritedOf(facts.parent);
   }
 
@@ -429,7 +438,7 @@ function facts<Parent>(
   let parent: Parent | undefined;
   let inherited: Inherited | undefined;
 
-  if (has(supplied, "parent")) {
+  if (Object.hasOwn(supplied, "parent")) {
     inherited = inheritedOf(supplied.parent);
     parent = supplied.parent as Parent;
 
@@ -444,7 +453,7 @@ function facts<Parent>(
 
   if (
     (outlet !== undefined || inherited?.branch) &&
-    (has(supplied, "search") || has(supplied, "fragments"))
+    (Object.hasOwn(supplied, "search") || Object.hasOwn(supplied, "fragments"))
   ) {
     throw new TypeError(
       "Routes in a named outlet can't declare search or fragments: the query and fragment belong to the primary route",
@@ -462,7 +471,7 @@ function facts<Parent>(
   let localParams: Readonly<Record<string, ParamCodec<any>>> = Object.freeze(Object.create(null));
 
   if (localNames.size === 0) {
-    if (has(supplied, "params")) {
+    if (Object.hasOwn(supplied, "params")) {
       throw new TypeError("Static paths cannot declare params");
     }
   } else {
@@ -470,11 +479,11 @@ function facts<Parent>(
     checkKeys(localParams, localNames, "local params");
 
     for (const key of localNames) {
-      if (!has(localParams, key)) {
+      if (!Object.hasOwn(localParams, key)) {
         throw new TypeError(`Missing local codec: ${key}`);
       }
 
-      if (inherited && has(inherited.params, key)) {
+      if (inherited && Object.hasOwn(inherited.params, key)) {
         throw new TypeError(`Inherited param already owned: ${key}`);
       }
     }
@@ -482,7 +491,7 @@ function facts<Parent>(
 
   let localSearch: Readonly<Record<string, ParamCodec<any>>> = Object.freeze(Object.create(null));
 
-  if (has(supplied, "search")) {
+  if (Object.hasOwn(supplied, "search")) {
     localSearch = copyCodecs(supplied.search, false);
   }
 
@@ -495,7 +504,7 @@ function facts<Parent>(
 
   const fragments: string[] = [];
 
-  if (has(supplied, "fragments")) {
+  if (Object.hasOwn(supplied, "fragments")) {
     if (!Array.isArray(supplied.fragments)) {
       throw new TypeError("Fragments must be a string list");
     }
