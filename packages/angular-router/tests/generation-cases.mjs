@@ -4743,6 +4743,12 @@ test("route declarations: a binding the URL facts read can't be reassigned", asy
   const reason = "a binding the URL facts read is reassigned; declare it const";
   const codec = "let id: ParamCodec<string | number> = stringParam;\n";
   const facts = 'export default defineRoute("a/$id", { params: { id } })';
+  const pattern = `${header}let key = "title", fallback = "draft";
+let title = "a", id = numberParam, reset = (input: Record<string, string | undefined>) => {
+  ({ [key]: title = fallback } = input);
+};
+`;
+  const withReset = `${facts}.title(() => { reset({}); return title; });\n`;
   // The destination copy would keep `let id = stringParam` and drop every write.
   const rejected = [
     {
@@ -4775,6 +4781,30 @@ test("route declarations: a binding the URL facts read can't be reassigned", asy
       text: `${header}let uses = 0;\nuses++;\nconst id = uses > 0 ? numberParam : numberParam;\n${facts};\n`,
       at: "3:1",
     },
+    {
+      name: "a retained sibling initializer reads the label",
+      text: `${header}let label = "draft";\nlabel = "published";\nconst id = numberParam, title = label;\n${facts}.title(() => title);`,
+      at: "3:1",
+    },
+    ...["key", "fallback"].map((name) => ({
+      name: `a destructuring assignment reads ${name}`,
+      text: `${pattern}${name} = "published";\n${withReset}`,
+      at: "6:1",
+    })),
+    {
+      name: "the first write to a URL binding follows a step-only write",
+      text: `${header}let id = numberParam, title = "a";\ntitle = "b";\nid = numberParam;\n${facts}.title(() => title);`,
+      at: "4:1",
+    },
+    {
+      name: "a compound assignment reads the previous title before the codec write",
+      text: `${header}let title = "a", id = numberParam, reset = () => {
+  title += "b";
+};
+id = numberParam;
+${facts}.title(() => { reset(); return title; });`,
+      at: "3:3",
+    },
   ];
 
   for (const { name, text, at } of rejected) {
@@ -4788,14 +4818,60 @@ test("route declarations: a binding the URL facts read can't be reassigned", asy
     });
   }
 
-  // A binding only a step reads is the route copy's, which keeps every statement that writes
-  // it; const codecs are unaffected.
+  const split = "only the destination copy assigns this shared binding";
+  const sharedNames = 'let id = numberParam, title = "draft";\n';
+  const initializer = 'let title = "draft";\nconst id = (title = "first", numberParam);\n';
+  const inline =
+    'export default defineRoute("a/$id", { params: { id: (title = "published", id) } })';
+  const step = ".title(() => title);";
+
+  // Report the first invalid write in source order, even when the facts are scanned first.
+  for (const [body, at, message] of [
+    [sharedNames + inline + step, "3:54", split],
+    [initializer + facts + step, "3:13", split],
+    [sharedNames + "id = numberParam;\n" + inline + step, "3:1", reason],
+    [sharedNames + inline + step + "\nid = numberParam;", "3:54", split],
+    [initializer + inline + step, "3:13", split],
+  ]) {
+    await assert.rejects(project.analyze({ a: header + body }), (error) =>
+      error.message.endsWith(`a${sep}route.ts:${at}: ${message}`),
+    );
+  }
+
+  // A standalone write to a step-only binding stays in the route copy.
   const { copy } = await project.analyze({
     a: `${header}let title = "a";\ntitle = "b";\nconst id = numberParam;\n${facts}.title(() => title);\n`,
   });
 
   assert.ok(copy("a", "route").includes('title = "b";'), copy("a", "route"));
   assert.ok(!copy("a", "destination").includes("title"), copy("a", "destination"));
+
+  const shared = await project.analyze({
+    a: `${header}let id = numberParam, title = "a";\ntitle = "b";\n${facts}.title(() => title);`,
+  });
+
+  assert.ok(shared.copy("a", "route").includes('title = "b";'));
+  assert.ok(shared.copy("a", "destination").includes('title = "a"'));
+  assert.ok(!shared.copy("a", "destination").includes('title = "b";'));
+
+  const nested = await project.analyze({ a: pattern + withReset });
+
+  for (const kind of ["route", "destination"]) {
+    assert.ok(nested.copy("a", kind).includes("({ [key]: title = fallback } = input);"), kind);
+  }
+
+  for (const statement of [
+    "if (true) { var id: ParamCodec<string | number> = stringParam, title: string; }",
+    "for (var id: ParamCodec<string | number> = stringParam, title: string; false;) {}",
+  ]) {
+    const start = `${header}var title = "draft";\n${statement}\ntitle = "published";\n`;
+    const end = `${facts}.title(() => title);`;
+
+    await project.analyze({ a: start + end });
+    await assert.rejects(project.analyze({ a: start + "id = numberParam;\n" + end }), (error) =>
+      error.message.endsWith(`a${sep}route.ts:5:1: ${reason}`),
+    );
+  }
 });
 
 test("route copies: one line holding the root, a stripped step and a kept step", async () => {

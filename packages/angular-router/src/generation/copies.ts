@@ -453,40 +453,47 @@ export function copies(
     }
   }
 
-  // The destination copy keeps the declarations of the bindings its facts reach but drops
-  // every other statement, so a later write to one of them would give the copy different URL
-  // facts from the declaration's. Any write to one, anywhere in the file, fails.
-  const factBindings = new Set<ts.Symbol>();
+  // Check module scope at each write. Even a var inside a block or loop can
+  // belong to the module, while a helper's local of the same name does not.
+  const firstWrites = new Map<ts.Symbol, ts.Identifier>();
+  const nonReads = new Set<ts.Identifier>();
+  const plainWrites = new Set<ts.Identifier>();
 
-  for (const statement of source.statements) {
-    for (const name of bindings(statement)) {
-      const unit = unitOf(name);
-      const symbol = checker.getSymbolAtLocation(name);
-
-      if (unit && destinationLive.has(unit) && symbol) {
-        factBindings.add(symbol);
-      }
-    }
-  }
-
-  let write: ts.Identifier | undefined;
-
-  function written(identifier: ts.Identifier): void {
+  function written(identifier: ts.Identifier, readsValue: boolean): void {
     const symbol = symbolOf(identifier);
 
     if (
-      symbol &&
-      factBindings.has(symbol) &&
-      (!write || identifier.getStart(source) < write.getStart(source))
+      !symbol ||
+      checker.resolveName(identifier.text, source, ts.SymbolFlags.Value, true) !== symbol
     ) {
-      write = identifier;
+      return;
+    }
+
+    if (!firstWrites.has(symbol)) {
+      for (const declared of symbol.declarations ?? []) {
+        const name = ts.getNameOfDeclaration(declared);
+
+        if (name && ts.isIdentifier(name)) {
+          nonReads.add(name);
+        }
+      }
+    }
+
+    if (!readsValue) {
+      plainWrites.add(identifier);
+    }
+
+    const previous = firstWrites.get(symbol);
+
+    if (!previous || identifier.pos < previous.pos) {
+      firstWrites.set(symbol, identifier);
     }
   }
 
   // The bindings an assignment target writes, through destructuring patterns.
-  function target(node: ts.Expression): void {
+  function target(node: ts.Expression, readsValue = false): void {
     if (ts.isIdentifier(node)) {
-      written(node);
+      written(node, readsValue);
     } else if (
       ts.isParenthesizedExpression(node) ||
       ts.isNonNullExpression(node) ||
@@ -495,7 +502,7 @@ export function copies(
       ts.isSatisfiesExpression(node) ||
       ts.isSpreadElement(node)
     ) {
-      target(node.expression);
+      target(node.expression, readsValue);
     } else if (ts.isArrayLiteralExpression(node)) {
       for (const element of node.elements) {
         target(element);
@@ -505,7 +512,7 @@ export function copies(
         if (ts.isPropertyAssignment(property)) {
           target(property.initializer);
         } else if (ts.isShorthandPropertyAssignment(property)) {
-          written(property.name);
+          written(property.name, false);
         } else if (ts.isSpreadAssignment(property)) {
           target(property.expression);
         }
@@ -525,13 +532,13 @@ export function copies(
       node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
       node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
     ) {
-      target(node.left);
+      target(node.left, node.operatorToken.kind !== ts.SyntaxKind.EqualsToken);
     } else if (
       (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
       (node.operator === ts.SyntaxKind.PlusPlusToken ||
         node.operator === ts.SyntaxKind.MinusMinusToken)
     ) {
-      target(node.operand);
+      target(node.operand, true);
     } else if (
       (ts.isForInStatement(node) || ts.isForOfStatement(node)) &&
       !ts.isVariableDeclarationList(node.initializer)
@@ -542,8 +549,48 @@ export function copies(
     ts.forEachChild(node, writes);
   }
 
-  if (factBindings.size > 0) {
-    writes(source);
+  let write: ts.Identifier | undefined;
+  let split: ts.Identifier | undefined;
+
+  function checkRead(node: ts.Node): void {
+    if (ts.isIdentifier(node) && !nonReads.has(node)) {
+      const symbol = symbolOf(node);
+      const candidate = symbol && firstWrites.get(symbol);
+
+      if (plainWrites.has(node)) {
+        // Root arguments and destination-only initializers never run in the route.
+        const unit = unitOf(node);
+
+        if (
+          (!unit || !routeLive.has(unit)) &&
+          (!split || node.pos < split.pos) &&
+          symbol?.declarations?.some((declaration) => {
+            const owner = unitOf(declaration);
+            return owner && routeLive.has(owner);
+          })
+        ) {
+          split = node;
+        }
+      } else if (candidate && (!write || candidate.pos < write.pos)) {
+        write = candidate;
+      }
+    }
+
+    ts.forEachChild(node, checkRead);
+  }
+
+  writes(source);
+
+  if (firstWrites.size > 0) {
+    root.arguments.forEach(checkRead);
+
+    for (const unit of destinationLive) {
+      checkRead(unit.node);
+    }
+  }
+
+  if (split && (!write || split.pos < write.pos)) {
+    fail(split, "only the destination copy assigns this shared binding");
   }
 
   if (write) {
