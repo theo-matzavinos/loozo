@@ -20,8 +20,7 @@ const started = performance.now();
 await runGeneration(
   consumer,
   { tsconfig, scanDirectories, outDirectory, tanstackQuery },
-  () => false,
-  "Launch bench",
+  { stopped: () => false, label: "Launch bench" },
 );
 
 console.log(JSON.stringify({ generateMs: performance.now() - started }));

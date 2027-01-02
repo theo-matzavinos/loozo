@@ -197,13 +197,11 @@ const builder: Builder<ServeOptions> = createBuilder<ServeOptions>(
       }
 
       function regenerate(): Promise<LocaleWords | undefined> {
-        return runGeneration(
-          context.workspaceRoot,
-          generation,
-          () => stopped,
-          "Launch serve builder",
+        return runGeneration(context.workspaceRoot, generation, {
+          stopped: () => stopped,
+          label: "Launch serve builder",
           compiler,
-        );
+        });
       }
 
       function stop(): Promise<void> {

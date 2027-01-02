@@ -91,7 +91,7 @@ function outputOf(root) {
 }
 
 function generate(root, overrides = {}, stopped = () => false) {
-  return runGeneration(root, { ...options, ...overrides }, stopped, label);
+  return runGeneration(root, { ...options, ...overrides }, { stopped, label });
 }
 
 // A child process holding root's lock, blocked after validation until released or killed.

@@ -6,6 +6,10 @@ export function createWarmSession(workspace, options) {
 
   return {
     generate: ({ check = false } = {}, stopped = () => false) =>
-      runGeneration(workspace, { ...options, check }, stopped, "warm session test", compiler),
+      runGeneration(
+        workspace,
+        { ...options, check },
+        { stopped, label: "warm session test", compiler },
+      ),
   };
 }
