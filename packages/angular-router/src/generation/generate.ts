@@ -1,4 +1,3 @@
-import { resolve } from "node:path";
 import { discover } from "./sources.js";
 import { createValidationProgram, selections, validateRoutes } from "./validate.js";
 import { emit } from "./emit.js";
@@ -83,11 +82,10 @@ export async function generate(
   }
 
   const desired = emit(sources, selected, undefined, { translateSegments });
-  const globalFiles = [resolve(sources.output, "routes.generated.ts")];
 
   await walk(sources.output);
 
-  const plan = await planOutputs(desired, sources.encountered, globalFiles);
+  const plan = await planOutputs(desired, sources);
 
   // Unrelated output contents are audited but never become cleanup candidates.
   const seeds = new Set<string>();

@@ -3889,9 +3889,7 @@ const launchDesired = emitLaunchRoutes(launchSources, {
 
 await walk(launchSources.output);
 
-const launchPlan = await planOutputs(launchDesired, launchSources.encountered, [
-  join(launchSources.output, "routes.generated.ts"),
-]);
+const launchPlan = await planOutputs(launchDesired, launchSources);
 
 await validateRoutes(
   launchSources,

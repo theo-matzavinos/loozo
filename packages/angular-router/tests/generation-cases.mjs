@@ -6186,7 +6186,7 @@ test("0.0.x leftovers: discovery skips a facade it couldn't parse, and generatio
   assert.equal(copy.trimEnd().split("\n").at(-1), markerOf.route);
 });
 
-test("0.0.x leftovers: in Launch's call, the shared file is stale and an output-inventory facade is left alone", async () => {
+test("0.0.x leftovers: in Launch mode, the shared file is stale and an output-inventory facade is left alone", async () => {
   const project = await legacyProject({});
   const output = resolve(project.root, "generated");
   const inOutput = resolve(output, "fixtures/route.generated.ts");
@@ -6200,18 +6200,10 @@ test("0.0.x leftovers: in Launch's call, the shared file is stale and an output-
   await project.write("generated/destinations.generated.ts", legacyDestinations("a", "b"));
   await project.write("generated/fixtures/destinations.generated.ts", legacyDestinations("a"));
 
-  // Launch's call (angular-launch src/generation/run.ts): its four globals in the output
-  // directory, and the output inventory among the encountered files.
-  const globals = [
-    "routes.generated.ts",
-    "server.generated.ts",
-    "redirects.generated.ts",
-    "context.generated.d.ts",
-  ].map((name) => resolve(output, name));
+  // Include output paths in this synthetic inventory to exercise the planner's exclusion.
   const plan = await planOutputs(
     new Map(),
-    [inScan, inOutput, shared, nestedShared],
-    globals,
+    { output, encountered: [inScan, inOutput, shared, nestedShared] },
     "router-and-launch",
   );
 
