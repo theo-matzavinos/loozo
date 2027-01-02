@@ -25,7 +25,7 @@ export abstract class OrigamiTabsTriggerOptions extends ɵReplaceableOptions {
     "[type]": "props().type",
     "[disabled]": "props().disabled",
     "[attr.role]": "props().role",
-    "[attr.tabindex]": "props().tabindex",
+    "[attr.tabindex]": "tabIndex()",
     "[attr.aria-selected]": "props()['aria-selected']",
     "[attr.aria-controls]": "props()['aria-controls']",
     "[attr.aria-disabled]": "props()['aria-disabled']",
@@ -51,6 +51,11 @@ export class OrigamiTabsTrigger implements OrigamiTabsTriggerOptions {
 
   readonly #context = inject(TabsContext);
   readonly #options = injectDeferred(OrigamiTabsTriggerOptions);
+  /** @internal Manual navigation temporarily moves the tab stop without changing selection. */
+  protected readonly tabIndex = computed(() =>
+    this.#context.tabStop() === this.#options().value() ? 0 : -1,
+  );
+
   /** @internal Button attributes and handlers for the effective Trigger. */
   protected readonly props = computed(() => {
     const options = this.#options();

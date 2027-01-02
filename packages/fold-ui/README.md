@@ -1135,7 +1135,7 @@ Use unique nonempty keys without whitespace. Keep an enabled key selected whenev
 - **Vertical.** The List becomes a column beside the Panels, with its baseline on its inline end, and the selected tab's bar sits on it. Vertical tabs keep the dot's space on every row, so the labels line up and selecting one moves nothing; horizontal tabs show the dot only on the selected tab, so the label that loses it slides 14px.
 - **Few, short tabs.** The List doesn't scroll or wrap, so a long one overflows a narrow container. Use a Select, or vertical Tabs, for many.
 - **Heavy panels.** Every Panel is rendered while hidden; gate expensive content on `state.value()`, as above.
-- **Panel focus.** Zag removes the selected Panel’s tab stop when it finds focusable content inside.
+- **Panel focus.** Tab lands on the Panel by default. Set `tabindex="-1"` on the Panel when a tabbable control comes first.
 - **Layout on a Panel.** fold sets no `display` on a Panel, so a `class="grid"` of yours is still hidden while another tab is selected.
 - **Not navigation.** For links between pages, use a `<nav>` of links with `aria-current="page"`, not Tabs.
 

@@ -12,7 +12,8 @@ import { TabsContext } from "./tabs";
     "[attr.data-part]": "props()['data-part']",
     "[attr.data-focus]": "props()['data-focus']",
     "[attr.data-orientation]": "props()['data-orientation']",
-    "(keydown)": "readDirection($event); props().onkeydown($event)",
+    "(keydown)": "!forwardKey($event) || props().onkeydown($event)",
+    "(focusout)": "onFocusOut($event)",
   },
 })
 export class OrigamiTabsList {
@@ -21,8 +22,27 @@ export class OrigamiTabsList {
   /** @internal List attributes from the current machine snapshot. */
   protected readonly props = computed(() => this.#context.api().getListProps());
 
-  /** @internal Read the List direction before Zag dispatches a horizontal arrow. */
-  protected readDirection(event: KeyboardEvent): void {
+  /** @internal Preserve vertical page scrolling on horizontal Lists. */
+  protected forwardKey(event: KeyboardEvent): boolean {
+    if (
+      (event.key === "ArrowUp" || event.key === "ArrowDown") &&
+      this.props()["aria-orientation"] === "horizontal"
+    ) {
+      return false;
+    }
     this.#context.readDirection(event, this.#element);
+    return true;
+  }
+
+  /** @internal Restore selected entry when focus moves directly into a different tab list. */
+  protected onFocusOut(event: FocusEvent): void {
+    const next = event.relatedTarget;
+    if (
+      next instanceof Element &&
+      next.getAttribute("role") === "tab" &&
+      !this.#element.contains(next)
+    ) {
+      this.#context.leaveList();
+    }
   }
 }

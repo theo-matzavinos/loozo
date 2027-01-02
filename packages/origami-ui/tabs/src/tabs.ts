@@ -37,6 +37,18 @@ export abstract class OrigamiTabsOptions extends ɵReplaceableOptions {
   }
 }
 
+// Keep the Panel's native tabindex stable, including a consumer's explicit opt-out.
+const machine = {
+  ...tabs.machine,
+  implementations: {
+    ...tabs.machine.implementations,
+    actions: {
+      ...tabs.machine.implementations?.actions,
+      syncTabIndex() {},
+    },
+  },
+};
+
 /** @internal One controlled Zag machine per Tabs root. */
 @Service({ autoProvided: false })
 export class TabsContext {
@@ -76,7 +88,7 @@ export class TabsContext {
   }
 
   #createMachine() {
-    return new VanillaMachine(tabs.machine, () => ({
+    return new VanillaMachine(machine, () => ({
       id: this.#id,
       value: this.value(),
       orientation: this.#options().orientation(),
@@ -84,6 +96,18 @@ export class TabsContext {
       dir: this.#direction,
       onValueChange: ({ value }: tabs.ValueChangeDetails) => this.#options().value.set(value),
     }));
+  }
+
+  readonly tabStop = computed(() => {
+    if (this.#options().activationMode() === "manual") {
+      return this.api().focusedValue ?? this.value();
+    }
+    return this.value();
+  });
+
+  // Zag treats any destination with role="tab" as a move within the same List.
+  leaveList(): void {
+    this.#machine().send({ type: "TAB_BLUR" });
   }
 
   readDirection(event: KeyboardEvent, list: HTMLElement): void {

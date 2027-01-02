@@ -190,7 +190,7 @@ export class CollectionObservation {
           </div>
           <div ogTabsPanel value="profile" data-testid="panel-profile">Profile panel</div>
           <div ogTabsPanel value="billing" data-testid="panel-billing">Billing panel</div>
-          <div ogTabsPanel value="security" data-testid="panel-security">
+          <div ogTabsPanel value="security" tabindex="-1" data-testid="panel-security">
             <button type="button">Security settings</button>
           </div>
         </div>

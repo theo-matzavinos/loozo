@@ -3,7 +3,7 @@ import { OrigamiTabsPanel } from "@loozo/origami-ui/tabs";
 import { cn } from "../cn";
 
 /**
- * The content of the tab with the same `value`, hidden while another is selected. Zag manages the Panel's tab stop.
+ * The content of the tab with the same `value`, hidden while another is selected. Set `tabindex="-1"` when a tabbable control comes first.
  */
 @Directive({
   selector: "[fold__TabsPanel]",

@@ -768,15 +768,15 @@ Angular owns the effective Options signals and projects Zag's connected props th
 Zag derives all five part IDs from one hydration-stable root seed and the keys. Each part exposes `data-orientation`, `data-scope` and `data-part`. The consumer names the List and buttons and supplies Panel content and styling.
 
 - The List has role `tablist` and `aria-orientation`.
-- Each Trigger is a native button of type button with role `tab`, `aria-selected` and native disabled behavior. The selected Trigger alone gets `tabindex="0"` and `aria-controls` referencing its Panel. All others get `tabindex="-1"`.
-- Each Panel has role `tabpanel` and `aria-labelledby` referencing its Trigger. Unselected Panels stay mounted with `hidden`. Zag checks the selected Panel after startup and selection changes and removes its initial `tabindex="0"` when it contains focusable elements.
+- Each Trigger is a native button of type button with role `tab`, `aria-selected` and native disabled behavior. Only the selected Trigger has `aria-controls` referencing its Panel. It gets `tabindex="0"` except during manual navigation inside the List, when the focused Trigger gets that tab stop. All others get `tabindex="-1"`. Tab and Shift+Tab leave the List in one press. Re-entry targets the selection.
+- Each Panel has role `tabpanel` and `aria-labelledby` referencing its Trigger. Unselected Panels stay mounted with `hidden`. Panels default to `tabindex="0"` regardless of their contents. Consumers can set `tabindex="-1"` for direct entry to a leading tabbable control.
 - The server renders selection, disabled state, IDs and associations even with repeated required inputs and later Panels. Eager and incremental hydration reuse the nodes and IDs. A replayed initiating click selects once.
 
 ### Keyboard and focus
 
 Horizontal arrows follow the List's computed direction at key time. Vertical Lists use Down and Up. Home and End reach the first and last available buttons. Navigation wraps and skips disabled and hidden buttons. In automatic mode keyboard navigation selects the destination. In manual mode navigation moves focus only. Native activation by click, Enter or Space selects the focused button.
 
-Zag ignores already cancelled keys and composition events. Modified arrows can navigate and cross-axis arrows can cancel scrolling. A pending navigation can supersede an external write in the same frame and multiple arrows before a frame can reach the same destination.
+Zag ignores already cancelled keys and composition events. Modified arrows can navigate. A horizontal List leaves Up and Down to the browser. A vertical List can cancel horizontal arrows. A pending navigation can supersede an external write in the same frame and multiple arrows before a frame can reach the same destination.
 
 ### Indicator
 

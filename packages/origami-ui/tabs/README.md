@@ -14,15 +14,15 @@ Tabs shows one panel at a time, chosen from a list of native buttons with arrow-
 
 Give each Trigger and its Panel the same nonempty, whitespace-free key, unique to that pair within the root. For example, use `value="monthly-reports"` with the label **Monthly reports**. Zag uses the keys in generated DOM IDs. Leave the IDs of all five parts to Tabs.
 
-**Keep an enabled tab selected whenever there are enabled tabs.** Only the selected Trigger gets `tabindex="0"`. If you remove or disable the selected Trigger, update the selection at the same time and move focus if needed. Tabs supplies no fallback. When disabling every Trigger, you can keep the selection or set it to `null` to hide all Panels. Restore a valid selection when enabling the buttons again.
+**Keep an enabled tab selected whenever there are enabled tabs.** The selected Trigger is the entry point when you Tab into the List. If you remove or disable the selected Trigger, update the selection at the same time and move focus if needed. Tabs supplies no fallback. When disabling every Trigger, you can keep the selection or set it to `null` to hide all Panels. Restore a valid selection when enabling the buttons again.
 
 ## Keyboard
 
 Left and Right move along a horizontal List, following its computed reading direction at the key press. Up and Down move along a vertical List. Navigation skips disabled buttons and wraps. Home and End go to the first and last available buttons.
 
-In automatic mode navigation selects the destination. With `activationMode="manual"`, it moves focus only. Press Enter or Space to select the focused button. Clicking the selected button keeps it selected.
+In automatic mode navigation selects the destination. With `activationMode="manual"`, it moves focus only. Tab or Shift+Tab leaves the List in one press. Returning lands on the selected button. Press Enter or Space to select the focused button. Clicking the selected button keeps it selected.
 
-Zag handles modified keys too. For example, Shift+Right can navigate, and Down on a horizontal List can prevent scrolling without moving focus. Cancel a shortcut before it reaches the List to handle it yourself. A pending arrow move can override a selection written in the same frame, and two arrows in one frame can land on the same destination.
+Zag handles modified keys too. For example, Shift+Right can navigate. Up and Down on a horizontal List remain available for browser scrolling. Cancel a shortcut before it reaches the List to handle it yourself. A pending arrow move can override a selection written in the same frame, and two arrows in one frame can land on the same destination.
 
 ## Replacing Options
 
@@ -54,7 +54,7 @@ All parts expose `data-orientation`. Style the Trigger or Panel directly with `[
 
 ## Accessibility
 
-Give the List an accessible name with `aria-label` or `aria-labelledby`. Use a native button for each Trigger and give it an accessible label. Keep the matching Panels mounted. The selected Trigger points to its Panel with `aria-controls`. Each Panel names its Trigger through `aria-labelledby` and is hidden when unselected. Zag removes the selected Panel's tab stop when it finds focusable content inside.
+Give the List an accessible name with `aria-label` or `aria-labelledby`. Use a native button for each Trigger and give it an accessible label. Keep the matching Panels mounted. The selected Trigger points to its Panel with `aria-controls`. Each Panel names its Trigger through `aria-labelledby` and is hidden when unselected. Tab lands on the Panel by default so introductory text is reachable before its controls. When a tabbable control comes first, set `tabindex="-1"` on the Panel to go directly to that control.
 
 ## Composition
 

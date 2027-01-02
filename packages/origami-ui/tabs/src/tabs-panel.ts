@@ -21,7 +21,7 @@ export abstract class OrigamiTabsPanelOptions extends ɵReplaceableOptions {
   host: {
     "[id]": "props().id",
     "[attr.role]": "props().role",
-    "[attr.tabindex]": "props().tabindex",
+    tabindex: "0",
     "[attr.aria-labelledby]": "props()['aria-labelledby']",
     "[attr.hidden]": "hiddenAttribute()",
     "[attr.data-scope]": "props()['data-scope']",

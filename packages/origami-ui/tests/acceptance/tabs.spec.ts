@@ -61,6 +61,9 @@ test("S1: native Trigger, selected Panel links and exactly one model write", asy
   await tab(page, "security").click();
   await expect(page.getByTestId("tab-outputs")).toHaveText("1");
   await expect(page.getByTestId("tab-submits")).toHaveText("0");
+  await tab(page, "security").focus();
+  await page.keyboard.press("Tab");
+  await expect(panel(page, "security").getByRole("button")).toBeFocused();
 });
 
 test("S2: Zag skips disabled buttons and wraps horizontal navigation", async ({ page }, info) => {
@@ -84,13 +87,14 @@ test("S10: the List receives modified and cross-axis keys and respects cancellat
   await fixture(page, "core", info);
   const first = tab(page, "profile");
   await first.focus();
-  const canceled = await first.evaluate(
-    (node) =>
-      !node.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }),
-      ),
-  );
-  expect(canceled).toBe(true);
+  for (const key of ["ArrowDown", "ArrowUp"]) {
+    const canceled = await first.evaluate(
+      (node, key) =>
+        !node.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })),
+      key,
+    );
+    expect(canceled).toBe(false);
+  }
   await first.evaluate((node) =>
     node.addEventListener("keydown", (event) => event.preventDefault(), { once: true }),
   );
@@ -112,10 +116,37 @@ test("S3: manual navigation separates focus from selection until Enter", async (
   await expect(security).toBeFocused();
   await expect(security).toHaveAttribute("data-focus", "");
   await expect(profile).toHaveAttribute("aria-selected", "true");
+  await expectTabStop(root, security);
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.getByTestId("before-manual")).toBeFocused();
   await expectTabStop(root, profile);
+  await page.keyboard.press("Tab");
+  await expect(profile).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(security).toBeFocused();
   await page.keyboard.press("Enter");
   await expectTabStop(root, security);
   await expect(root.locator('[data-role="outputs"]')).toHaveText("1");
+  await page.keyboard.press("ArrowUp");
+  await expect(profile).toBeFocused();
+  await expectTabStop(root, profile);
+  await page.keyboard.press("Tab");
+  await expect(root.getByRole("tabpanel", { name: "Security" })).toBeFocused();
+  await expectTabStop(root, security);
+  await page.keyboard.press("Shift+Tab");
+  await expect(security).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(profile).toBeFocused();
+  await tab(page, "profile").focus();
+  await expectTabStop(root, security);
+  await profile.focus();
+  await page.keyboard.press("Enter");
+  await expect(profile).toHaveAttribute("aria-selected", "true");
+  await settle(page);
+  await page.keyboard.press("Tab");
+  await expect(root.getByRole("tabpanel", { name: "Profile" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(root.getByRole("button", { name: "Edit profile" })).toBeFocused();
 });
 
 test("S4: horizontal arrows follow reading direction; vertical arrows ignore it", async ({

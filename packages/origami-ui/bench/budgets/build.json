@@ -28,8 +28,8 @@
     "bundle.origami.raw": 7000
   },
   "tabs": {
-    "bundle.added.brotli": 20500,
-    "bundle.origami.raw": 6400
+    "bundle.added.brotli": 20700,
+    "bundle.origami.raw": 7000
   },
   "toggle-group": {
     "bundle.added.brotli": 13200,
@@ -124,8 +124,8 @@
     "bundle.origami.raw": 700
   },
   "all": {
-    "bundle.added.brotli": 154200,
-    "bundle.origami.raw": 483500,
+    "bundle.added.brotli": 154400,
+    "bundle.origami.raw": 484100,
     "build.ms": 3000,
     "typecheck.ngcMs": 1600,
     "typecheck.instantiations": 6600

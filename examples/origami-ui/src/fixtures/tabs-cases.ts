@@ -20,6 +20,7 @@ export class TabsProbe {
   imports: [OrigamiTabs, OrigamiTabsList, OrigamiTabsTrigger, OrigamiTabsPanel, TabsProbe],
   template: `
     <h2>Manual vertical Tabs</h2>
+    <button type="button" data-testid="before-manual">Before Settings</button>
     <section
       ogTabs
       [(value)]="manual"
@@ -33,9 +34,13 @@ export class TabsProbe {
         <button ogTabsTrigger value="billing" disabled data-role="billing">Billing</button>
         <button ogTabsTrigger value="security" data-role="security">Security</button>
       </div>
-      <div ogTabsPanel value="profile" data-role="panel-profile">Profile settings</div>
+      <div ogTabsPanel value="profile" data-role="panel-profile">
+        Profile settings <button type="button">Edit profile</button>
+      </div>
       <div ogTabsPanel value="billing" data-role="panel-billing">Billing settings</div>
-      <div ogTabsPanel value="security" data-role="panel-security">Security settings</div>
+      <div ogTabsPanel value="security" data-role="panel-security">
+        Security settings <button type="button" tabindex="-1">Edit security</button>
+      </div>
       <output data-role="value">{{ manual() }}</output>
       <output data-role="outputs">{{ manualOutputs() }}</output>
     </section>
