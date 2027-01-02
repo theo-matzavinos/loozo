@@ -83,9 +83,11 @@ function mutationBody(input: unknown): unknown {
  */
 function failureOf(
   error: unknown,
-  group: string,
-  method: ClientMethod,
-  translate: TranslateRedirect | undefined,
+  {
+    group,
+    method,
+    translate,
+  }: { group: string; method: ClientMethod; translate: TranslateRedirect | undefined },
 ): unknown {
   if (!(error instanceof HttpErrorResponse)) {
     return error;
@@ -111,12 +113,23 @@ function failureOf(
  */
 function call(
   http: HttpClient,
-  group: string,
-  method: ClientMethod,
-  input: unknown,
-  translate: TranslateRedirect | undefined,
-  { signal, transferCache = true }: CallOptions = {},
+  {
+    group,
+    method,
+    input,
+    translate,
+    options = {},
+  }: {
+    group: string;
+    method: ClientMethod;
+    input: unknown;
+    translate: TranslateRedirect | undefined;
+    options?: CallOptions | undefined;
+  },
 ): Promise<unknown> {
+  const { signal } = options;
+  let { transferCache = true } = options;
+
   return new Promise((resolve, reject) => {
     let subscription: Subscription | undefined;
     let settled = false;
@@ -254,7 +267,7 @@ function call(
           let failure: unknown;
 
           try {
-            failure = failureOf(error, group, method, translate);
+            failure = failureOf(error, { group, method, translate });
           } catch (thrown) {
             failure = thrown;
           }
@@ -423,7 +436,8 @@ export function injectClient(
         open = (input, signal, opened) =>
           start(server, translate, namespace, method, input, { signal }, opened);
       } else {
-        run = (input, options) => call(http, namespace, method, input, translate, options);
+        run = (input, options) =>
+          call(http, { group: namespace, method, input, translate, options });
       }
 
       // Without an input, a call takes its options first and sends `null`.
