@@ -1962,7 +1962,10 @@ test(
 
     async function hint(watchedPath, roots, name = "Items") {
       const before = scenario.inspections;
-      const renamed = await renamedDirectory("rename", name, { watchedPath }, roots);
+      const renamed = await renamedDirectory(
+        { event: "rename", name, details: { watchedPath } },
+        roots,
+      );
 
       return { renamed, looked: scenario.inspections - before };
     }
