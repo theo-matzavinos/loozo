@@ -300,15 +300,23 @@ function owner(group: string, method: ClientMethod) {
   };
 }
 
-function stream(
-  server: boolean,
-  translate: TranslateRedirect | undefined,
-  group: string,
-  method: ClientMethod,
-  input: unknown,
-  options: StreamCallOptions = {},
-  opened?: () => void,
-): AsyncIterable<unknown> {
+function stream({
+  server,
+  translate,
+  group,
+  method,
+  input,
+  options = {},
+  opened,
+}: {
+  server: boolean;
+  translate: TranslateRedirect | undefined;
+  group: string;
+  method: ClientMethod;
+  input: unknown;
+  options?: StreamCallOptions | undefined;
+  opened?: (() => void) | undefined;
+}): AsyncIterable<unknown> {
   const own = owner(group, method);
 
   // Each iteration is its own request, so iterating again reconnects.
@@ -332,15 +340,23 @@ function stream(
 }
 
 // Channels don't run during server rendering either: they fail at once with FORBIDDEN.
-function channel(
-  server: boolean,
-  translate: TranslateRedirect | undefined,
-  group: string,
-  method: ClientMethod,
-  input: unknown,
-  options: ChannelCallOptions = {},
-  opened?: () => void,
-): Channel<unknown, unknown> {
+function channel({
+  server,
+  translate,
+  group,
+  method,
+  input,
+  options = {},
+  opened,
+}: {
+  server: boolean;
+  translate: TranslateRedirect | undefined;
+  group: string;
+  method: ClientMethod;
+  input: unknown;
+  options?: ChannelCallOptions | undefined;
+  opened?: (() => void) | undefined;
+}): Channel<unknown, unknown> {
   const own = owner(group, method);
   let path = `/_rpc/${group}/${method.name}`;
   let refused: Error | undefined;
@@ -419,9 +435,18 @@ export function injectClient(
           start = channel;
         }
 
-        run = (input, options) => start(server, translate, namespace, method, input, options);
+        run = (input, options) =>
+          start({ server, translate, group: namespace, method, input, options });
         open = (input, signal, opened) =>
-          start(server, translate, namespace, method, input, { signal }, opened);
+          start({
+            server,
+            translate,
+            group: namespace,
+            method,
+            input,
+            options: { signal },
+            opened,
+          });
       } else {
         run = (input, options) => call(http, namespace, method, input, translate, options);
       }
