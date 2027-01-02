@@ -12,7 +12,13 @@ export {
   isRetained,
   rememberedId,
 } from "./codecs.js";
-export type { ParamCodec } from "./codecs.js";
+export type {
+  ArrayCodec,
+  FallbackCodec,
+  ParamCodec,
+  RememberedCodec,
+  RetainedCodec,
+} from "./codecs.js";
 export type { SearchRestore, SearchStorage } from "./search-storage.js";
 export { defineDestination, defineRoute, routeMetadata } from "./route.js";
 export type { RouteMetadata } from "./route.js";

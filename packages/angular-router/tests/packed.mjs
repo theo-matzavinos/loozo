@@ -1,3 +1,4 @@
+import { codecs, search, checkDeclarations } from "./codec-declarations.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdir, cp, readdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
@@ -174,6 +175,59 @@ for (const name of ["nodenext", "bundler"]) {
     packageDirectory,
   );
 }
+
+const { generate } = await import(
+  pathToFileURL(join(first, "node/src/generation/generate.js")).href
+);
+// Emit outside the package so TypeScript must name types through package exports.
+const app = join(evidence, "application");
+await mkdir(join(app, "node_modules/@loozo"), { recursive: true });
+await symlink(first, join(app, "node_modules/@loozo/angular-router"), "dir");
+await symlink(
+  join(packageDirectory, "node_modules/@angular"),
+  join(app, "node_modules/@angular"),
+  "dir",
+);
+await writeFile(join(app, "package.json"), '{"type":"module","private":true}');
+await mkdir(join(app, "src/routes"), { recursive: true });
+await writeFile(
+  join(app, "src/routes/route.ts"),
+  `${codecs}
+import { defineRoute } from '@loozo/angular-router';
+export default defineRoute('', { search: ${search} });`,
+);
+await writeFile(
+  join(app, "src/routes/page.ts"),
+  `import { Component } from '@angular/core';
+@Component({ template: '' }) export default class Page {}`,
+);
+await writeFile(
+  join(app, "tsconfig.json"),
+  JSON.stringify({
+    compilerOptions: {
+      strict: true,
+      target: "ES2022",
+      module: "ESNext",
+      moduleResolution: "Bundler",
+      types: [],
+      declaration: true,
+    },
+    include: ["src/**/*.ts"],
+  }),
+);
+await generate(
+  app,
+  {
+    tsconfig: "tsconfig.json",
+    scanDirectories: ["src/routes"],
+    outDirectory: "generated",
+    autoDefineRoutes: false,
+  },
+  () => false,
+);
+await checkDeclarations(app, (name) =>
+  run(name, "pnpm", ["exec", "tsc", "-p", join(app, `tsconfig.${name}.json`)], packageDirectory),
+);
 
 await writeFile(join(evidence, "package.json"), '{"type":"module","private":true}');
 

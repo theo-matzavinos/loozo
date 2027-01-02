@@ -87,6 +87,10 @@ export type RetainedCodec<Codec> = CodecWrapper<Codec> & {
 export type RememberedCodec<Codec> = CodecWrapper<Codec> & {
   readonly [searchRemembered]: true;
 };
+// retained and remembered check the argument itself because callers can supply a
+// broader Codec explicitly. Intersecting directly with the exclusion makes TypeScript
+// expand nested wrappers into private symbols it can't name in .d.ts files. The union
+// with undefined preserves the inferred aliases. Codec itself still excludes undefined.
 /** A codec `retained` may wrap: one that isn't retained already. */
 type UnretainedCodec = { readonly [searchRetained]?: never };
 /** A codec `remembered` may wrap: one that isn't remembered already. */
@@ -428,7 +432,7 @@ export function arrayParam<Value>(
  * @throws TypeError if the codec lacks callable parse/stringify methods or is already retained.
  */
 export function retained<Codec extends ParamCodec<any>>(
-  codec: Codec & UnretainedCodec,
+  codec: Codec & (UnretainedCodec | undefined),
 ): RetainedCodec<Codec> {
   validateCodec(codec);
 
@@ -484,7 +488,7 @@ export function retained<Codec extends ParamCodec<any>>(
  * remembered, or the id is empty or has other characters.
  */
 export function remembered<Codec extends ParamCodec<any>>(
-  codec: Codec & UnrememberedCodec,
+  codec: Codec & (UnrememberedCodec | undefined),
   id: string,
 ): RememberedCodec<Codec> {
   validateCodec(codec);

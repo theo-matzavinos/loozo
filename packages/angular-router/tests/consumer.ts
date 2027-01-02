@@ -1040,6 +1040,25 @@ void retainedHandle.navigate({ search: { workspace: undefined } });
 createUrl(retainedRoute, { search: { page: "2" } });
 // @ts-expect-error A codec is retained once.
 retained(retained(stringParam));
+// @ts-expect-error Remembering a key preserves its retained mark.
+retained(remembered(retained(stringParam), "a"));
+// @ts-expect-error Retaining a key preserves its remembered mark.
+remembered(retained(remembered(stringParam, "a")), "b");
+// A caller can name the base interface without erasing the check on the argument.
+retained<ParamCodec<string>>(stringParam);
+remembered<ParamCodec<string>>(stringParam, "a");
+// @ts-expect-error The argument is already retained.
+retained<ParamCodec<string>>(retained(stringParam));
+// @ts-expect-error The argument is already remembered.
+remembered<ParamCodec<string>>(remembered(stringParam, "a"), "b");
+// @ts-expect-error The inner retained mark still counts.
+retained<ParamCodec<string>>(remembered(retained(stringParam), "a"));
+// @ts-expect-error The inner remembered mark still counts.
+remembered<ParamCodec<string>>(retained(remembered(stringParam, "a")), "b");
+// @ts-expect-error Retaining a key requires a codec.
+retained(undefined);
+// @ts-expect-error Remembering a key requires a codec.
+remembered(undefined, "a");
 // @ts-expect-error retained is outermost: withFallback can't wrap it.
 withFallback(retained(numberParam), 1);
 // @ts-expect-error retained is outermost: arrayParam can't wrap it.
