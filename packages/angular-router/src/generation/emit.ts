@@ -150,6 +150,10 @@ export function emit(
 
   // Options Angular takes as they are, read from the route copy itself.
   function usesNative(declaration: Declaration): boolean {
+    if (lazyRedirect(declaration)) {
+      return false;
+    }
+
     return ["providers", "data", "canDeactivate", "runGuardsAndResolvers", "errorComponent"].some(
       (key) => declaration.config.has(key),
     );
@@ -297,7 +301,7 @@ export function emit(
     const parts: string[] = [];
     const name = `route_${names.get(declaration)!}`;
 
-    if (usesNative(declaration) && !lazyRedirect(declaration)) {
+    if (usesNative(declaration)) {
       parts.push(`...nativeOptions(${name})`);
     }
 
@@ -392,7 +396,7 @@ export function emit(
       }
     }
 
-    if (list.some((declaration) => usesNative(declaration) && !lazyRedirect(declaration))) {
+    if (list.some(usesNative)) {
       helpers.push("nativeOptions");
     }
 
