@@ -98,12 +98,7 @@ export class TabsContext {
     }));
   }
 
-  readonly tabStop = computed(() => {
-    if (this.#options().activationMode() === "manual") {
-      return this.api().focusedValue ?? this.value();
-    }
-    return this.value();
-  });
+  readonly manual = computed(() => this.#options().activationMode() === "manual");
 
   // Zag treats any destination with role="tab" as a move within the same List.
   leaveList(): void {

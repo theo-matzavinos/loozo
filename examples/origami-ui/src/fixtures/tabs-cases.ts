@@ -20,7 +20,9 @@ export class TabsProbe {
   imports: [OrigamiTabs, OrigamiTabsList, OrigamiTabsTrigger, OrigamiTabsPanel, TabsProbe],
   template: `
     <h2>Manual vertical Tabs</h2>
-    <button type="button" data-testid="before-manual">Before Settings</button>
+    <button type="button" data-testid="before-manual" (click)="manual.set('security')">
+      Select Security
+    </button>
     <section
       ogTabs
       [(value)]="manual"
@@ -32,7 +34,9 @@ export class TabsProbe {
       <div ogTabsList aria-label="Settings" data-role="list">
         <button ogTabsTrigger value="profile" data-role="profile">Profile</button>
         <button ogTabsTrigger value="billing" disabled data-role="billing">Billing</button>
-        <button ogTabsTrigger value="security" data-role="security">Security</button>
+        @if (showSecurity()) {
+          <button ogTabsTrigger value="security" data-role="security">Security</button>
+        }
       </div>
       <div ogTabsPanel value="profile" data-role="panel-profile">
         Profile settings <button type="button">Edit profile</button>
@@ -44,6 +48,9 @@ export class TabsProbe {
       <output data-role="value">{{ manual() }}</output>
       <output data-role="outputs">{{ manualOutputs() }}</output>
     </section>
+    <button type="button" data-testid="remove-security" (click)="showSecurity.set(false)">
+      Remove Security
+    </button>
     <button type="button" data-testid="manual-tabs-after">After manual Tabs</button>
 
     <h2>Right-to-left Tabs</h2>
@@ -98,6 +105,7 @@ export class TabsProbe {
 })
 export class TabsCases {
   readonly manual = signal<string | null>("profile");
+  readonly showSecurity = signal(true);
   readonly manualOutputs = signal(0);
   readonly rtl = signal<string | null>("first");
   readonly rtlVertical = signal<string | null>("first");

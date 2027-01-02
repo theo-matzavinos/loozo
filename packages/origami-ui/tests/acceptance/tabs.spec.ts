@@ -111,7 +111,15 @@ test("S3: manual navigation separates focus from selection until Enter", async (
   const root = page.locator('[data-tabs-case="manual"]');
   const profile = root.getByRole("tab", { name: "Profile" });
   const security = root.getByRole("tab", { name: "Security" });
+  const before = page.getByTestId("before-manual");
+  await before.click();
+  await expect(security).toHaveAttribute("aria-selected", "true");
+  await before.focus();
+  await page.keyboard.press("Tab");
+  await expect(security).toBeFocused();
   await profile.focus();
+  await page.keyboard.press("Enter");
+  await expect(profile).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("ArrowDown");
   await expect(security).toBeFocused();
   await expect(security).toHaveAttribute("data-focus", "");
@@ -119,22 +127,34 @@ test("S3: manual navigation separates focus from selection until Enter", async (
   await expectTabStop(root, security);
   await page.keyboard.press("Shift+Tab");
   await expect(page.getByTestId("before-manual")).toBeFocused();
-  await expectTabStop(root, profile);
   await page.keyboard.press("Tab");
   await expect(profile).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(security).toBeFocused();
   await page.keyboard.press("Enter");
   await expectTabStop(root, security);
-  await expect(root.locator('[data-role="outputs"]')).toHaveText("1");
+  await expect(root.locator('[data-role="outputs"]')).toHaveText("2");
   await page.keyboard.press("ArrowUp");
   await expect(profile).toBeFocused();
   await expectTabStop(root, profile);
+  const securityPanel = root.getByRole("tabpanel", { name: "Security" });
+  await securityPanel.evaluate((node) => {
+    node.addEventListener(
+      "focus",
+      () => {
+        node.setAttribute(
+          "data-entry",
+          node.parentElement?.querySelector('[role="tab"][tabindex="0"]')?.textContent?.trim() ??
+            "",
+        );
+      },
+      { once: true },
+    );
+  });
   await page.keyboard.press("Tab");
-  await expect(root.getByRole("tabpanel", { name: "Security" })).toBeFocused();
-  await expectTabStop(root, security);
   await page.keyboard.press("Shift+Tab");
   await expect(security).toBeFocused();
+  await expect(securityPanel).toHaveAttribute("data-entry", "Security");
   await page.keyboard.press("ArrowUp");
   await expect(profile).toBeFocused();
   await tab(page, "profile").focus();
@@ -147,6 +167,12 @@ test("S3: manual navigation separates focus from selection until Enter", async (
   await expect(root.getByRole("tabpanel", { name: "Profile" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(root.getByRole("button", { name: "Edit profile" })).toBeFocused();
+  await security.focus();
+  await expectTabStop(root, security);
+  // A programmatic click removes the focused Trigger without first moving focus.
+  await page.getByTestId("remove-security").dispatchEvent("click");
+  await expect(security).toHaveCount(0);
+  await expectTabStop(root, profile);
 });
 
 test("S4: horizontal arrows follow reading direction; vertical arrows ignore it", async ({
