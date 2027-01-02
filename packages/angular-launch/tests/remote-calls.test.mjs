@@ -51,13 +51,13 @@ function client({ interceptors = [], translate } = {}) {
 
   const injector = createEnvironmentInjector(providers);
   const destination = defineDestination("items", {}, "items");
-  const copy = authoredRouteOf()(clientRoute, destination, undefined, {
+  const copy = authoredRouteOf({
     remote: {
       items: {
         methods: kinds.map(({ kind, name }) => ({ name, input: true, kind, errors: [] })),
       },
     },
-  });
+  })(clientRoute, destination);
   const { runtime, chain } = routeMetadata(copy).extension;
   const route = runtime.handle(chain, injector);
 

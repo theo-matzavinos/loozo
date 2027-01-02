@@ -207,7 +207,7 @@ void result; void session; void resolved; void length; void context; void remote
   assert.equal(ownData(first["src/routes/route.generated.ts"].bytes), null);
   assert.match(
     left,
-    /routegen\$authoredRouteOf<typeof routegen\$Authored>\(\)\(routegen\$clientRoute, /,
+    /routegen\$authoredRouteOf<typeof routegen\$Authored>\(routegen\$own\(\)\)\(routegen\$clientRoute, /,
   );
   assert.match(left, /import type routegen\$Authored from "\.\/route\.js";/);
   assert.match(

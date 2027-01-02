@@ -921,7 +921,7 @@ test("refetchOnMount is false while hydrating, then the client default, else tru
 // data, and Launch's handle hook builds `remote` and `queries` from it on first read.
 function routeHandle(injector) {
   const destination = defineDestination("todos", {}, "todos");
-  const copy = authoredRouteOf()(clientRoute, destination, undefined, {
+  const copy = authoredRouteOf({
     remote: {
       todos: {
         methods: [
@@ -931,7 +931,7 @@ function routeHandle(injector) {
       },
       live: { methods: [{ name: "ticks", input: false, kind: "stream", errors: [] }] },
     },
-  });
+  })(clientRoute, destination);
   const { runtime, chain } = routeMetadata(copy).extension;
 
   return runtime.handle(chain, injector);
