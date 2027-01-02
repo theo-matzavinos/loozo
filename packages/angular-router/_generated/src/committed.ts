@@ -55,7 +55,17 @@ export function committedChain(
     return undefined;
   }
 
-  const url = successUrl(router, success, finalUrl, current);
+  // Readers share one serialization during NavigationEnd. During a later navigation
+  // the successful tree may have changed in place, so serialize it afresh.
+  const isDispatching = current === success;
+  let url: string;
+
+  if (isDispatching) {
+    url = successUrl(router, success, finalUrl);
+  } else {
+    url = router.serializeUrl(finalUrl);
+  }
+
   const isCommittedUrl = url === state.snapshot.url;
 
   if (isCommittedUrl) {
@@ -65,28 +75,8 @@ export function committedChain(
   return undefined;
 }
 
-/**
- * The successful navigation's final URL, serialized.
- *
- * @remarks
- * While the successful navigation is still the current one, which spans its NavigationEnd
- * delivery where every reader reconciles, the reads share one serialization. Any other read,
- * such as a constructor during a later navigation's activation, serializes the tree afresh, so
- * a tree changed in place after its commit still compares as it is then. Sharing assumes no
- * code mutates the final tree in place during that delivery.
- */
-function successUrl(
-  router: Router,
-  success: Navigation,
-  finalUrl: UrlTree,
-  current: Navigation,
-): string {
-  const isDispatching = current === success;
-
-  if (!isDispatching) {
-    return router.serializeUrl(finalUrl);
-  }
-
+/** Sharing assumes the final tree stays unchanged during delivery of the successful navigation. */
+function successUrl(router: Router, success: Navigation, finalUrl: UrlTree): string {
   let url = dispatchedUrls.get(success);
 
   if (url === undefined) {
