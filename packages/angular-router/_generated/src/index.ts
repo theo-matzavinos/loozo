@@ -36,6 +36,7 @@ import {
   type ParamsOf,
   type SearchOf,
   type UrlValues,
+  type UrlMetadata,
   type PathlessUrlValues,
   type PathUrlValues,
   type SearchFieldOf,
@@ -432,6 +433,7 @@ export function addMembers(
 /** A primary or branch destination to open, its caller's URL values, and their validated URL. */
 interface Opened {
   readonly destination: Destination<AnyRoute>;
+  readonly search: UrlMetadata["search"];
   readonly values: Readonly<Record<string, unknown>>;
   readonly url: `/${string}`;
 }
@@ -511,7 +513,7 @@ export function createDestinationHandle<
     if (!close) {
       const url = serializeUrl(metadata, id, values);
 
-      return { target: { destination: target, values, url }, options };
+      return { target: { destination: target, search: metadata.search, values, url }, options };
     }
 
     if (Object.keys(values).length > 0) {
@@ -538,7 +540,7 @@ export function createDestinationHandle<
 
       // The caller's values were read and stringified once, by serializeUrl; only copies are added.
       if (retained) {
-        url = withSearch(target.destination, url, retained);
+        url = withSearch(target.search, url, retained);
       }
 
       input = { open: router.parseUrl(url) };
