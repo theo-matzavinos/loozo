@@ -1004,6 +1004,8 @@ export async function drive(
       }
     }
 
+    const definitions = plan.mode === "router" ? { authored, seeds } : undefined;
+
     // What publish reports it wrote: workspace paths with their bytes.
     const returned = (value: unknown) => {
       if (!(value instanceof Map)) {
@@ -1022,7 +1024,9 @@ export async function drive(
 
     if (plan.phase === "check") {
       try {
-        const result = await inPass(() => publish(planned, true, () => false, authored, seeds));
+        const result = await inPass(() =>
+          publish(planned, { check: true, stopped: () => false }, definitions),
+        );
 
         observe("returned", returned(result));
         observe("check", null);
@@ -1036,7 +1040,9 @@ export async function drive(
     }
 
     if (plan.phase === "stop") {
-      const result = await inPass(() => publish(planned, false, () => true, authored, seeds));
+      const result = await inPass(() =>
+        publish(planned, { check: false, stopped: () => true }, definitions),
+      );
 
       observe("returned", returned(result));
       observe("disk", await snapshot(root));
@@ -1051,7 +1057,9 @@ export async function drive(
     }
 
     try {
-      const result = await inPass(() => publish(planned, false, () => false, authored, seeds));
+      const result = await inPass(() =>
+        publish(planned, { check: false, stopped: () => false }, definitions),
+      );
 
       observe("returned", returned(result));
       observe("write", null);
@@ -1085,14 +1093,18 @@ export async function drive(
       return;
     }
 
+    const rerunDefinitions = definitions
+      ? { authored: new Map<string, string>(), seeds: new Set<string>() }
+      : undefined;
+
     try {
-      await inPass(() => publish(again, true, () => false, new Map(), new Set()));
+      await inPass(() => publish(again, { check: true, stopped: () => false }, rerunDefinitions));
       observe("rerun check", null);
     } catch (error) {
       observe("rerun check", message(error, root));
     }
 
-    await inPass(() => publish(again, false, () => false, new Map(), new Set()));
+    await inPass(() => publish(again, { check: false, stopped: () => false }, rerunDefinitions));
     observe("rerun disk", await snapshot(root));
   } finally {
     await rm(root, { recursive: true, force: true });

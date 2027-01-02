@@ -108,7 +108,11 @@ export async function generate(
 
   await validateRoutes(sources, desired, validation, state?.anchor);
 
-  const authored = publish(plan, options.check === true, stopped, sources.authored, seeds);
+  const authored = publish(
+    plan,
+    { check: options.check === true, stopped },
+    { authored: sources.authored, seeds },
+  );
 
   return { words, authored };
 }

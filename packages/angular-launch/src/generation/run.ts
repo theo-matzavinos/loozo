@@ -920,7 +920,7 @@ async function generateLocked(
   await validatePayloadImports(validation, payloads);
   checkLaunchTypes(validation, analysis);
   checkGeneratedDomain(sources, validation, desired, translateSegments ? redirects : undefined);
-  publish(plan, options.check === true, stopped, new Map(), new Set());
+  publish(plan, { check: options.check === true, stopped });
 
   return words;
 }

@@ -399,19 +399,17 @@ const rewritten =
 // when stopped.
 export function publish(
   plan: OutputPlan,
-  check: boolean,
-  stopped: () => boolean,
-  authored: ReadonlyMap<string, string>,
-  seeds: ReadonlySet<string>,
+  { check, stopped }: { check: boolean; stopped: () => boolean },
+  definitions?: { authored: ReadonlyMap<string, string>; seeds: ReadonlySet<string> },
 ): ReadonlyMap<string, string> {
   if (stopped()) {
     return new Map();
   }
 
   if (check) {
-    if (authored.size > 0) {
+    if (definitions && definitions.authored.size > 0) {
       throw new Error(
-        `Filesystem definitions missing/changed:\n${[...authored.keys()].join("\n")}\n${regenerate}`,
+        `Filesystem definitions missing/changed:\n${[...definitions.authored.keys()].join("\n")}\n${regenerate}`,
       );
     }
 
@@ -431,8 +429,10 @@ export function publish(
   // No awaits from the final stop check through this short publication section.
   // Strings are written as UTF-8. A seed is created only where no file exists yet, so a file
   // another writer created first is kept and the write fails.
-  for (const [file, bytes] of authored) {
-    writeFileSync(file, bytes, { flag: seeds.has(file) ? "wx" : "w" });
+  if (definitions) {
+    for (const [file, bytes] of definitions.authored) {
+      writeFileSync(file, bytes, { flag: definitions.seeds.has(file) ? "wx" : "w" });
+    }
   }
 
   for (const path of [...plan.changed, ...plan.missing]) {
@@ -444,5 +444,5 @@ export function publish(
     unlinkSync(path);
   }
 
-  return authored;
+  return definitions?.authored ?? new Map();
 }
