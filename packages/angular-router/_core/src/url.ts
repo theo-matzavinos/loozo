@@ -29,7 +29,7 @@ function stringify(codec: ParamCodec<any>, value: unknown, path: boolean): strin
 }
 
 /**
- * A destination's root-relative path from its encoded segment texts:
+ * Serialize the anchor before the group to build a destination's root-relative path:
  * `/<anchor>/(<outlet>:<group>)` in a named outlet (`/(<outlet>:<group>)` at the root),
  * otherwise `/<group>`. Both URL serializers, `createUrl` and generated redirects, end here.
  *
@@ -39,11 +39,13 @@ function stringify(codec: ParamCodec<any>, value: unknown, path: boolean): strin
  * @internal
  */
 export function branchPath(
-  branch: UrlMetadata["branch"],
-  anchor: readonly string[],
-  group: readonly string[],
+  { branch, segments }: Pick<UrlMetadata, "branch" | "segments">,
+  serialize: (segments: readonly Segment[]) => string[],
   name: string,
 ): `/${string}` {
+  const anchor = serialize(branch?.anchor ?? []);
+  const group = serialize(segments);
+
   if (!branch) {
     return `/${group.join("/")}`;
   }
@@ -333,8 +335,7 @@ export function serializeUrl(
     return parts;
   }
 
-  const anchor = serialize(metadata.branch?.anchor ?? []);
-  let url = branchPath(metadata.branch, anchor, serialize(metadata.segments), name);
+  let url = branchPath(metadata, serialize, name);
   const query: string[] = [];
 
   for (const key of searchKeys) {
