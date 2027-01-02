@@ -17,5 +17,5 @@ const { tsconfig, scanDirectories, outDirectory, autoDefineRoutes } =
 await generate(
   snippets,
   { tsconfig, scanDirectories, outDirectory, autoDefineRoutes, check: !write },
-  () => false,
+  { stopped: () => false },
 );

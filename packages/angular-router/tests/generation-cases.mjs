@@ -327,7 +327,7 @@ test("session-backed generation follows edits across passes and recovers after a
   // The serve builder's contract: any failed pass clears every slot.
   async function pass() {
     try {
-      await generate(root, options, () => false, state);
+      await generate(root, options, { stopped: () => false, state });
     } catch (error) {
       state.discovery.clear();
       state.overlay.clear();
@@ -415,7 +415,7 @@ test("session-backed generation follows edits across passes and recovers after a
   assert.doesNotMatch(await readFile(routes, "utf8"), /callbacks/);
 
   // Session passes leave exactly what stateless generation would publish.
-  await generate(root, { ...options, check: true }, () => false);
+  await generate(root, { ...options, check: true }, { stopped: () => false });
 });
 
 // A project with helpers for authoring pages and declarations, in filesystem mode unless the
@@ -491,7 +491,7 @@ async function filesystemProject(overrides = {}) {
         `src/routes/${directory}/page.ts`,
         `import { Component } from "@angular/core";\n\n@Component({ template: "${directory}" })\nexport default class Page {}\n`,
       ),
-    generate: (extra = {}) => generate(root, { ...options, ...extra }, () => false),
+    generate: (extra = {}) => generate(root, { ...options, ...extra }, { stopped: () => false }),
   };
 }
 
@@ -976,7 +976,7 @@ test("a warm session pass matches a cold pass after each kind of change", async 
       // The serve builder's contract: any failed pass clears every slot.
       async function pass() {
         try {
-          await generate(project.root, options, () => false, state);
+          await generate(project.root, options, { stopped: () => false, state });
         } catch (error) {
           state.discovery.clear();
           state.overlay.clear();
@@ -994,7 +994,7 @@ test("a warm session pass matches a cold pass after each kind of change", async 
 
       const warm = await reuseOutcome(project.root, pass);
       const cold = await withStockCompiler(() =>
-        reuseOutcome(project.root, () => generate(project.root, options, () => false)),
+        reuseOutcome(project.root, () => generate(project.root, options, { stopped: () => false })),
       );
 
       if (fails) {
@@ -1078,9 +1078,9 @@ test("a tsconfig in config/ checks sources against the workspace root unless a c
           anchor: new AnchorState(),
         };
 
-        await generate(project.root, options, () => false, state);
-        await generate(project.root, options, () => false, state);
-        await generate(project.root, { ...options, check: true }, () => false, state);
+        await generate(project.root, options, { stopped: () => false, state });
+        await generate(project.root, options, { stopped: () => false, state });
+        await generate(project.root, { ...options, check: true }, { stopped: () => false, state });
         assert.equal((await stat(routes, { bigint: true })).mtimeNs, mtimeNs);
         admittedFiles.push(
           "src/routes/docs/destination.generated.ts",
@@ -1247,9 +1247,9 @@ test("a tsconfig in config/ts/ reached through a workspace link checks sources a
   await symlink(project.root, link, "dir");
   assert.notEqual(link, canonical);
 
-  await generate(link, options, () => false);
+  await generate(link, options, { stopped: () => false });
   assert.match(await project.routes(), /path: "docs"/);
-  await generate(link, { ...options, check: true }, () => false);
+  await generate(link, { ...options, check: true }, { stopped: () => false });
 
   const sources = await discover(
     link,
@@ -1463,7 +1463,7 @@ test("a tsconfig keeps its own directory as the root unless the scan directory l
 
     // The app generated once with no root check, as after ng add. Then the tsconfig gains an outDir,
     // the entry imports the route's destination, and the route imports the helper.
-    await generate(workspace, options, () => false);
+    await generate(workspace, options, { stopped: () => false });
     await tsconfig({ outDir: "out-tsc", ...(rootDir === undefined ? {} : { rootDir }) });
     await write(
       "ws/src/main.ts",
@@ -1653,12 +1653,9 @@ test("a tsconfig keeps its own directory as the root unless the scan directory l
         // generated before keeps its files as they were.
         const before = await generatedFiles(workspace);
 
+        await assert.rejects(generate(workspace, options, { stopped: () => false }), fails);
         await assert.rejects(
-          generate(workspace, options, () => false),
-          fails,
-        );
-        await assert.rejects(
-          generate(workspace, { ...options, check: true }, () => false),
+          generate(workspace, { ...options, check: true }, { stopped: () => false }),
           fails,
         );
         assert.deepEqual(await generatedFiles(workspace), before);
@@ -1670,9 +1667,9 @@ test("a tsconfig keeps its own directory as the root unless the scan directory l
         return;
       }
 
-      await generate(workspace, options, () => false);
+      await generate(workspace, options, { stopped: () => false });
       assert.match(await readFile(routes, "utf8"), /path: "docs"/);
-      await generate(workspace, { ...options, check: true }, () => false);
+      await generate(workspace, { ...options, check: true }, { stopped: () => false });
 
       const sources = await discover(
         workspace,
@@ -2859,7 +2856,7 @@ test("local path params get the generated matching guard; misplaced onInvalidPar
   ]);
 
   // A params-only route gets its matching guard from its route copy.
-  await generate(root, options, () => false);
+  await generate(root, options, { stopped: () => false });
 
   const generated = await readFile(routes, "utf8");
 
@@ -2879,10 +2876,7 @@ test("local path params get the generated matching guard; misplaced onInvalidPar
       resolve(root, "src/routes/old/definition.ts"),
       `${imports}import { destination as items } from "../items/destination.generated.js";\nexport default ${chain};\n`,
     );
-    await assert.rejects(
-      generate(root, options, () => false),
-      message,
-    );
+    await assert.rejects(generate(root, options, { stopped: () => false }), message);
     assert.equal(await readFile(routes, "utf8"), generated);
   }
 });
@@ -2972,7 +2966,7 @@ test("effective search gets the generated matching guard; redirect replacements 
       resolve(root, "src/routes/old/definition.ts"),
       `${imports}import { destination as list } from "../list/destination.generated.js";\n${values}\nexport default defineRoute("old", {}).redirect({ to: list, search: { mode: "replace", values }, fragment: { mode: "drop" } });\n`,
     );
-    await generate(root, options, () => false);
+    await generate(root, options, { stopped: () => false });
   }
 
   // Search alone gets the guard, inherited search too; a redirect and a searchless route don't.
@@ -2991,7 +2985,7 @@ test("effective search gets the generated matching guard; redirect replacements 
     `${imports}import { destination as list } from "../list/destination.generated.js";\ndeclare const page: string | undefined;\nexport default defineRoute("old", {}).redirect({ to: list, search: { mode: "replace", values: { page } }, fragment: { mode: "drop" } });\n`,
   );
   await assert.rejects(
-    generate(root, options, () => false),
+    generate(root, options, { stopped: () => false }),
     /Unknown\/incompatible redirect replacement key: page/,
   );
   assert.equal(await readFile(routes, "utf8"), generated);
@@ -3002,7 +2996,7 @@ test("effective search gets the generated matching guard; redirect replacements 
     `${imports}import { destination as list } from "../list/destination.generated.js";\ndeclare const tag: number;\nexport default defineRoute("old", {}).redirect({ to: list, search: { mode: "replace", values: { tag } }, fragment: { mode: "drop" } });\n`,
   );
   await assert.rejects(
-    generate(root, options, () => false),
+    generate(root, options, { stopped: () => false }),
     /Unknown\/incompatible redirect replacement key: tag/,
   );
   assert.equal(await readFile(routes, "utf8"), generated);
@@ -3847,7 +3841,7 @@ async function copyProject() {
           desired.get(resolve(root, `src/routes/${directory}/${kind}.generated.ts`)),
       };
     },
-    generate: (extra = {}) => generate(root, { ...options, ...extra }, () => false),
+    generate: (extra = {}) => generate(root, { ...options, ...extra }, { stopped: () => false }),
   };
 }
 
@@ -7707,7 +7701,7 @@ const options = { tsconfig: "tsconfig.json", scanDirectories: ["src/routes"], ou
 const translate = process.argv[2] === "on";
 
 try {
-  await generate(${JSON.stringify(project.root)}, { ...options, translateSegments: translate, localization: ${JSON.stringify(project.localization)} }, () => false);
+  await generate(${JSON.stringify(project.root)}, { ...options, translateSegments: translate, localization: ${JSON.stringify(project.localization)} }, { stopped: () => false });
   console.log("ok");
 } catch (error) {
   console.log(error.message);
@@ -9354,8 +9348,7 @@ export default class Page {
           translateSegments: true,
           localization: project.localization,
         },
-        () => false,
-        state,
+        { stopped: () => false, state },
       );
 
       return generation.words;
@@ -9434,7 +9427,7 @@ test("adding, editing and removing templates, styles, images, fonts and Markdown
       localization: project.localization,
       check: true,
     },
-    () => false,
+    { stopped: () => false },
   );
 });
 

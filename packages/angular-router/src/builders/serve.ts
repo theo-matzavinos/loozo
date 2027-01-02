@@ -94,7 +94,10 @@ export default createBuilder<JsonObject & { buildTarget: string; poll?: number |
         written.clear();
 
         try {
-          const generation = await generate(context.workspaceRoot, router, () => stopped, state);
+          const generation = await generate(context.workspaceRoot, router, {
+            stopped: () => stopped,
+            state,
+          });
 
           // A stopped pass publishes nothing, and stopping clears the record.
           if (!stopped) {

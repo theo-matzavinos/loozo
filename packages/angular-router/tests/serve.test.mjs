@@ -78,7 +78,7 @@ function spyOnClears(state) {
 
 mock.module(new URL("../node/src/generation/generate.js", import.meta.url).href, {
   exports: {
-    generate(workspaceRoot, router, isStopped, state) {
+    generate(workspaceRoot, router, { stopped: isStopped, state }) {
       const { promise, resolve, reject } = Promise.withResolvers();
       // resolve(words) ends a pass that wrote no filesystem definition; publish(authored, words)
       // one that wrote these, by path.

@@ -334,7 +334,7 @@ await generate(
     autoDefineRoutes: false,
     check: false,
   },
-  () => false,
+  { stopped: () => false },
 );
 assert.deepEqual(
   await readFile(join(fixture, "src/routes/scope/destination.generated.ts")),
