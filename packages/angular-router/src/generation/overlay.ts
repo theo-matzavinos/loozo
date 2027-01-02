@@ -88,6 +88,7 @@ export function overlayDirectory(
     return ts.sys.readDirectory.bind(ts.sys);
   }
 
+  // oxlint-disable-next-line max-params -- ParseConfigHost.readDirectory passes the depth fifth.
   return (root, extensions, excludes, includes, depth) =>
     matchFiles(
       root,

@@ -27,6 +27,7 @@ export interface CheckedProgram {
 type Versioned = ts.SourceFile & { version: string; path: ts.Path };
 interface Resolutions {
   forEachResolvedModule(
+    // oxlint-disable-next-line max-params -- TypeScript passes the containing file fourth.
     callback: (
       resolution: { resolvedModule?: { resolvedFileName: string } },
       name: string,
@@ -35,6 +36,7 @@ interface Resolutions {
     ) => void,
   ): void;
   forEachResolvedTypeReferenceDirective(
+    // oxlint-disable-next-line max-params -- TypeScript passes the containing file fourth.
     callback: (
       resolution: { resolvedTypeReferenceDirective?: { resolvedFileName?: string } },
       name: string,
@@ -76,6 +78,7 @@ export class CompilerState {
       this.#optionsKey = optionsKey;
     }
 
+    // oxlint-disable-next-line max-params -- CompilerHost.getSourceFile passes the fresh-source flag fourth.
     host.getSourceFile = (file, language, _onError, shouldCreateNewSourceFile) => {
       const key = host.getCanonicalFileName(resolve(file));
       const text = host.readFile(file);
@@ -166,11 +169,13 @@ export class CompilerState {
 
     const internal = program as ts.Program & Resolutions;
 
+    // oxlint-disable-next-line max-params -- TypeScript passes the containing file fourth.
     internal.forEachResolvedModule((resolution, name, mode, file) => {
       checkedFiles
         .get(file)
         ?.resolutions.set(`module\0${name}\0${mode}`, resolution.resolvedModule?.resolvedFileName);
     });
+    // oxlint-disable-next-line max-params -- TypeScript passes the containing file fourth.
     internal.forEachResolvedTypeReferenceDirective((resolution, name, mode, file) => {
       checkedFiles
         .get(file)
