@@ -42,7 +42,7 @@ export function restoreGate(state: RouterStateSnapshot): true | RedirectCommand 
     return store.decided.result;
   }
 
-  const result = restore(store, router, state, keys);
+  const result = restore(store, router, { state, keys });
 
   store.decided = { id, result };
 
@@ -52,8 +52,7 @@ export function restoreGate(state: RouterStateSnapshot): true | RedirectCommand 
 function restore(
   store: SearchStore,
   router: Router,
-  state: RouterStateSnapshot,
-  keys: ReturnType<typeof rememberedKeys>,
+  { state, keys }: { state: RouterStateSnapshot; keys: ReturnType<typeof rememberedKeys> },
 ): true | RedirectCommand {
   const chain = store.chain!;
 
