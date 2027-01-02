@@ -496,7 +496,7 @@ function patchDeclaration(
   if (parent) {
     const imported = parentImport(declaration, parent);
     const module = imported.moduleSpecifier as ts.StringLiteral;
-    const resolved = resolveModule(module.text, declaration.file, options, host);
+    const resolved = resolveModule(module.text, declaration.file, { options, host });
     const usedElsewhere = otherUses(source, imported, parent, checker);
 
     if (!parentFile || resolved !== parentFile) {

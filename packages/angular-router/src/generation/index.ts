@@ -14,17 +14,7 @@ export function discoverLaunchRoutes(
   options: { tsconfig: string; scanDirectories: string[]; outDirectory: string },
   compiler?: CompilerState,
 ): Promise<Sources> {
-  return discover(
-    workspace,
-    options.tsconfig,
-    options.scanDirectories,
-    options.outDirectory,
-    undefined,
-    new Map(),
-    false,
-    true,
-    compiler,
-  );
+  return discover(workspace, options, { launch: true, compiler });
 }
 
 /**

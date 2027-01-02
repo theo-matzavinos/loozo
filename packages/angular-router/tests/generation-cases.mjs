@@ -1090,12 +1090,7 @@ test("a tsconfig in config/ checks sources against the workspace root unless a c
 
       // The fallback is generation's own effective option: the files the tsconfig admits and
       // the tsconfig itself stay as they were.
-      const sources = await discover(
-        project.root,
-        options.tsconfig,
-        options.scanDirectories,
-        options.outDirectory,
-      );
+      const sources = await discover(project.root, options);
       const admitted = sources.parsed.fileNames.map((file) =>
         relative(project.root, file).split(sep).join("/"),
       );
@@ -1188,7 +1183,11 @@ test("generation defaults rootDir to the workspace root exactly when TypeScript 
         expected = await realpath(root);
       }
 
-      const sources = await discover(root, "config/tsconfig.json", ["../src/routes"], "generated");
+      const sources = await discover(root, {
+        tsconfig: "config/tsconfig.json",
+        scanDirectories: ["../src/routes"],
+        outDirectory: "generated",
+      });
       let actual = sources.parsed.options.rootDir;
 
       if (actual !== undefined) {
@@ -1251,12 +1250,7 @@ test("a tsconfig in config/ts/ reached through a workspace link checks sources a
   assert.match(await project.routes(), /path: "docs"/);
   await generate(link, { ...options, check: true }, () => false);
 
-  const sources = await discover(
-    link,
-    options.tsconfig,
-    options.scanDirectories,
-    options.outDirectory,
-  );
+  const sources = await discover(link, options);
 
   assert.equal(sources.parsed.options.rootDir, canonical);
   assert.equal(await project.read("config/ts/tsconfig.app.json"), appConfig);
@@ -1674,12 +1668,7 @@ test("a tsconfig keeps its own directory as the root unless the scan directory l
       assert.match(await readFile(routes, "utf8"), /path: "docs"/);
       await generate(workspace, { ...options, check: true }, () => false);
 
-      const sources = await discover(
-        workspace,
-        options.tsconfig,
-        options.scanDirectories,
-        options.outDirectory,
-      );
+      const sources = await discover(workspace, options);
       const actual = sources.parsed.options.rootDir;
 
       if (rootDir === undefined) {
@@ -3163,13 +3152,8 @@ export const defineRoute: RouteFactory<FixtureSpec> = (() => ({ forged: true }))
 
       const sources = await discover(
         root,
-        "tsconfig.json",
-        ["src/routes"],
-        "generated",
-        undefined,
-        new Map(),
-        false,
-        launch,
+        { tsconfig: "tsconfig.json", scanDirectories: ["src/routes"], outDirectory: "generated" },
+        { launch },
       );
       const desired = emit(sources, selections(sources));
 
@@ -3826,15 +3810,11 @@ async function copyProject() {
     async analyze(routes, settings) {
       await author(routes, settings);
 
-      const sources = await discover(
-        root,
-        "tsconfig.json",
-        ["src/routes"],
-        "generated",
-        undefined,
-        new Map(),
-        false,
-      );
+      const sources = await discover(root, {
+        tsconfig: "tsconfig.json",
+        scanDirectories: ["src/routes"],
+        outDirectory: "generated",
+      });
       const desired = emit(sources, selections(sources));
 
       await validateRoutes(sources, desired, createValidationProgram(sources, desired, []));
@@ -4281,15 +4261,11 @@ test("route copies: the oracle holds over the snippets and the SSR proof route t
       componentless,
     });
 
-    const sources = await discover(
-      project.root,
-      "tsconfig.json",
-      ["src/routes"],
-      "generated",
-      undefined,
-      new Map(),
-      false,
-    );
+    const sources = await discover(project.root, {
+      tsconfig: "tsconfig.json",
+      scanDirectories: ["src/routes"],
+      outDirectory: "generated",
+    });
     const desired = emit(sources, selections(sources));
 
     assert.ok(Object.keys(routes).length >= 5, tree);
@@ -7002,15 +6978,11 @@ leaf.remote.todos;
     }),
   );
 
-  const sources = await discover(
-    root,
-    "tsconfig.json",
-    ["src/routes"],
-    "generated",
-    undefined,
-    new Map(),
-    false,
-  );
+  const sources = await discover(root, {
+    tsconfig: "tsconfig.json",
+    scanDirectories: ["src/routes"],
+    outDirectory: "generated",
+  });
   const declaration = (directory) =>
     sources.declarations.find(
       (entry) => entry.file === resolve(root, `src/routes/${directory}/route.ts`),
@@ -8340,13 +8312,8 @@ test("named outlets: Launch-mode discovery admits outlet", async () => {
 
   const sources = await discover(
     project.root,
-    "tsconfig.json",
-    ["src/routes"],
-    "generated",
-    undefined,
-    new Map(),
-    false,
-    true,
+    { tsconfig: "tsconfig.json", scanDirectories: ["src/routes"], outDirectory: "generated" },
+    { launch: true },
   );
   const desired = emitLaunchRoutes(sources);
 

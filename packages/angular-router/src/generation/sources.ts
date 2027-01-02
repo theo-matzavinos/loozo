@@ -184,11 +184,15 @@ export function properties(node: ts.Expression, label: string): Map<string, ts.E
   return result;
 }
 
+interface ModuleResolution {
+  options: ts.CompilerOptions;
+  host?: ts.ModuleResolutionHost;
+}
+
 export function resolveModule(
   name: string,
   source: string,
-  options: ts.CompilerOptions,
-  host: ts.ModuleResolutionHost = ts.sys,
+  { options, host = ts.sys }: ModuleResolution,
 ): string | undefined {
   const resolved = ts.resolveModuleName(name, source, options, host).resolvedModule
     ?.resolvedFileName;
@@ -282,26 +286,21 @@ function moduleText(statement: ts.ImportDeclaration): string {
   return statement.moduleSpecifier.text;
 }
 
-export async function genuineImport(
+async function importEntry(
   statement: ts.ImportDeclaration,
-  expected: string,
   options: ts.CompilerOptions,
   host: ts.ModuleResolutionHost = ts.sys,
-): Promise<boolean> {
-  const actual = resolveModule(
-    moduleText(statement),
-    statement.getSourceFile().fileName,
+): Promise<string | undefined> {
+  const actual = resolveModule(moduleText(statement), statement.getSourceFile().fileName, {
     options,
     host,
-  );
+  });
 
   if (!actual) {
-    return false;
+    return undefined;
   }
 
-  const physical = await realpath(actual);
-
-  return physical === expected;
+  return realpath(actual);
 }
 
 function isDefault(node: ts.Node): boolean {
@@ -336,9 +335,9 @@ async function component(
 
     const expected = await installedAngular(source.fileName);
 
-    const genuine = await genuineImport(imported, expected, options);
+    const entry = await importEntry(imported, options);
 
-    if (!genuine) {
+    if (entry !== expected) {
       fail(decorator, "Component decorator is not from consumer-installed @angular/core");
     }
 
@@ -525,16 +524,6 @@ export function factoryAnnotation(
   return annotation;
 }
 
-function propertyType(checker: ts.TypeChecker, type: ts.Type, name: string, at: ts.Node): ts.Type {
-  const property = checker.getPropertyOfType(type, name);
-
-  if (!property || property.flags & ts.SymbolFlags.Optional) {
-    fail(at, `Manifest requires a required ${name} property`);
-  }
-
-  return checker.getTypeOfSymbolAtLocation(property, at);
-}
-
 // Reads E["steps"] from the declared RouteFactory<E>: a fixed tuple of literal entries.
 function readManifest(
   checker: ts.TypeChecker,
@@ -547,8 +536,18 @@ function readManifest(
     return undefined;
   }
 
+  function propertyType(type: ts.Type, name: string): ts.Type {
+    const property = checker.getPropertyOfType(type, name);
+
+    if (!property || property.flags & ts.SymbolFlags.Optional) {
+      fail(root, `Manifest requires a required ${name} property`);
+    }
+
+    return checker.getTypeOfSymbolAtLocation(property, root);
+  }
+
   const spec = checker.getTypeFromTypeNode(argument);
-  const steps = propertyType(checker, spec, "steps", root);
+  const steps = propertyType(spec, "steps");
 
   if (!checker.isTupleType(steps)) {
     fail(root, "Extension steps must be a fixed-length tuple");
@@ -567,7 +566,7 @@ function readManifest(
   const names = new Set<string>();
 
   for (const element of checker.getTypeArguments(tuple)) {
-    const nameType = propertyType(checker, element, "name", root);
+    const nameType = propertyType(element, "name");
 
     if (!nameType.isStringLiteral()) {
       fail(root, "Manifest step name must be a string literal");
@@ -585,20 +584,20 @@ function readManifest(
 
     names.add(name);
 
-    const flag = propertyType(checker, element, "serverOnly", root);
+    const flag = propertyType(element, "serverOnly");
 
     if (!(flag.flags & ts.TypeFlags.BooleanLiteral)) {
       fail(root, `serverOnly must be a boolean literal: ${name}`);
     }
 
-    const arity = propertyType(checker, element, "arity", root);
-    const min = propertyType(checker, arity, "min", root);
+    const arity = propertyType(element, "arity");
+    const min = propertyType(arity, "min");
 
     if (!min.isNumberLiteral() || !Number.isInteger(min.value) || min.value < 0) {
       fail(root, `arity.min must be a non-negative integer literal: ${name}`);
     }
 
-    const max = propertyType(checker, arity, "max", root);
+    const max = propertyType(arity, "max");
     let upper: number | null = null;
 
     if (!(max.flags & ts.TypeFlags.Null)) {
@@ -749,17 +748,32 @@ export function isPackageRoot(specifier: string): boolean {
   return parts.length === 1;
 }
 
+interface DiscoveryPaths {
+  tsconfig: string;
+  scanDirectories: readonly string[];
+  outDirectory: string;
+}
+
+interface DiscoveryPass {
+  auto?: AutoDefineRoutes;
+  authored?: ReadonlyMap<string, string>;
+  filesystem?: boolean;
+  launch?: boolean;
+  compiler?: CompilerState;
+}
+
 export async function discover(
   workspace: string,
-  config: string,
-  scans: readonly string[],
-  out: string,
-  auto?: AutoDefineRoutes,
-  authored: ReadonlyMap<string, string> = new Map(),
-  filesystem = auto !== undefined,
-  launch = false,
-  compiler?: CompilerState,
+  paths: DiscoveryPaths,
+  {
+    auto,
+    authored = new Map(),
+    filesystem = auto !== undefined,
+    launch = false,
+    compiler,
+  }: DiscoveryPass = {},
 ): Promise<Sources> {
+  const { tsconfig: config, scanDirectories: scans, outDirectory: out } = paths;
   if (scans.length !== 1) {
     throw new Error("scanDirectories must contain exactly one directory");
   }
@@ -1005,20 +1019,15 @@ export async function discover(
     // The router's own import (by name, or through any link that resolves to its public
     // entry) takes the router path; anything else is an extension.
     const specifier = moduleText(imported);
-    const resolved = resolveModule(specifier, file, parsed.options, syntaxHost);
+    const entry = await importEntry(imported, parsed.options, syntaxHost);
     let extension: RouteExtension | undefined;
     let manifest: readonly ManifestStep[] = [];
 
-    if (specifier === "@loozo/angular-router") {
-      const genuine = await genuineImport(imported, factoryEntry, parsed.options, syntaxHost);
+    if (specifier === "@loozo/angular-router" && entry !== factoryEntry) {
+      fail(imported, "defineRoute import does not resolve to this package's concrete public entry");
+    }
 
-      if (!genuine) {
-        fail(
-          imported,
-          "defineRoute import does not resolve to this package's concrete public entry",
-        );
-      }
-    } else if (!(await genuineImport(imported, factoryEntry, parsed.options, syntaxHost))) {
+    if (entry !== factoryEntry) {
       checker ??= syntaxProgram.getTypeChecker();
 
       const annotation = factoryAnnotation(checker, call);
@@ -1031,13 +1040,7 @@ export async function discover(
 
       manifest = steps ?? [];
 
-      let entry = specifier;
-
-      if (resolved) {
-        entry = await realpath(resolved);
-      }
-
-      extension = { specifier, entry, steps: manifest };
+      extension = { specifier, entry: entry ?? specifier, steps: manifest };
     }
 
     const steps = analyzeSteps(calls, manifest, config);
@@ -1124,7 +1127,7 @@ export async function discover(
     // Without edits, rediscovery would read these same sources and only add the explicit-mode
     // local params checks, in candidate order. An unread candidate still needs its error.
     if (edits.size > 0 || unread) {
-      return discover(workspace, config, scans, out, undefined, edits, true, launch, compiler);
+      return discover(workspace, paths, { authored: edits, filesystem: true, launch, compiler });
     }
 
     for (const declaration of declarations) {
@@ -1193,12 +1196,10 @@ export async function discover(
         continue;
       }
 
-      const file = resolveModule(
-        moduleText(statement),
-        declaration.file,
-        compilerOptions,
-        syntaxHost,
-      );
+      const file = resolveModule(moduleText(statement), declaration.file, {
+        options: compilerOptions,
+        host: syntaxHost,
+      });
       const parent = file && byFile.get(file);
 
       if (parent) {
@@ -1253,7 +1254,10 @@ export async function discover(
           return syntaxHost.fileExists(file);
         },
       };
-      const resolved = resolveModule(name, declaration.file, compilerOptions, resolutionHost);
+      const resolved = resolveModule(name, declaration.file, {
+        options: compilerOptions,
+        host: resolutionHost,
+      });
       let candidates = probed;
 
       if (resolved) {
