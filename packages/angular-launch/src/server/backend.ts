@@ -215,14 +215,13 @@ export function provideRenderingBackend(application: ApplicationBinding): Enviro
 
                 // Runs in the copy of the package that created the scope: for a live page, the
                 // server entry's, whose stages and handlers answer this server's RPCs.
-                const reply = await runRenderingCall(
-                  scope,
-                  target.pathname,
+                const reply = await runRenderingCall(scope, {
+                  path: target.pathname,
                   envelope,
-                  pageRequest,
-                  AbortSignal.any([pageRequest.signal, call.signal]),
+                  request: pageRequest,
+                  signal: AbortSignal.any([pageRequest.signal, call.signal]),
                   effects,
-                );
+                });
 
                 settled = true;
                 effects.commit();

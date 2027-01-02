@@ -1550,7 +1550,7 @@ dist/<app>/
 └── server/server.mjs   your server.ts with Angular, Launch and their dependencies
 ```
 
-Copy `dist/<app>` to the host and start the server with Node:
+Deploy the entire `dist/<app>` directory from one build. The server entry and Angular renderer share a private request format. Mixing incompatible versions makes page queries fail with `INTERNAL`. Start the server with Node:
 
 ```sh
 PORT=8080 NG_ALLOWED_HOSTS=example.com node dist/<app>/server/server.mjs

@@ -23,7 +23,7 @@ import { createStageRunner, type Stage, type StageRunner } from "./stages.js";
 // Shared by every copy of the package, so a scope one copy created runs its stages when
 // another copy dispatches with it. The brand holds the binding identity, stage runner
 // and rendering-call function.
-const scopeMarker = Symbol.for("@loozo/angular-launch/private-request-scope/v4");
+const scopeMarker = Symbol.for("@loozo/angular-launch/private-request-scope/v5");
 
 const bindingHeader = "x-loozo-launch-scope";
 
@@ -54,18 +54,16 @@ interface ScopeState {
   readonly appId: string;
   readonly binding: string;
   readonly run: StageRunner;
-  readonly render: RenderingCall;
+  readonly render: (call: RenderingRequest) => Promise<Reply>;
 }
 
-// One `"rendering"` call, run by the copy of the package that created the scope, with that
-// copy's application binding.
-type RenderingCall = (
-  path: string,
-  envelope: unknown,
-  request: Request,
-  signal: AbortSignal,
-  effects: ResponseEffects,
-) => Promise<Reply>;
+interface RenderingRequest {
+  readonly path: string;
+  readonly envelope: unknown;
+  readonly request: Request;
+  readonly signal: AbortSignal;
+  readonly effects: ResponseEffects;
+}
 
 /**
  * Runs one call made while rendering a page in the copy of the package that created
@@ -80,24 +78,13 @@ type RenderingCall = (
  * {@link runProcedure} in `"rendering"` mode, which checks the scope again.
  *
  * @param scope - A scope that passed {@link assertBoundScope} for the rendering application.
- * @param path - The request path.
- * @param envelope - The parsed request body.
- * @param request - The page request the scope is bound to.
- * @param signal - The call's abort signal.
- * @param effects - Collects the call's cookies and headers.
+ * @param call - The procedure path and body, page request, combined signal and response effects.
  * @returns The reply to deliver.
  */
-export function runRenderingCall(
-  scope: RequestScope,
-  path: string,
-  envelope: unknown,
-  request: Request,
-  signal: AbortSignal,
-  effects: ResponseEffects,
-): Promise<Reply> {
+export function runRenderingCall(scope: RequestScope, call: RenderingRequest): Promise<Reply> {
   const state = scope[scopeMarker] as ScopeState;
 
-  return state.render(path, envelope, request, signal, effects);
+  return state.render(call);
 }
 
 /**
@@ -182,7 +169,7 @@ function bindRequestScope(application: ApplicationBinding, request: Request): Re
       appId: application.id,
       binding,
       run,
-      render: (path, envelope, pageRequest, signal, effects) =>
+      render: ({ path, envelope, request: pageRequest, signal, effects }) =>
         runProcedure(path, envelope, scope, application, pageRequest, "rendering", signal, effects),
     } satisfies ScopeState,
   };
