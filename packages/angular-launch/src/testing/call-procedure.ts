@@ -226,7 +226,7 @@ function receivedFile(blob: Blob): Blob {
  * import { callProcedure } from "@loozo/angular-launch/testing";
  * import todos from "./route";
  *
- * const call = await callProcedure(todos, "todos", "complete", {
+ * const call = await callProcedure(todos, { namespace: "todos", procedure: "complete" }, {
  *   context: { todos: fakeTodos, user: { id: "alice" } },
  *   input: { id: "2" },
  * });
@@ -236,9 +236,8 @@ function receivedFile(blob: Blob): Blob {
  *
  * @param route - The authored route (its `route.ts` default export) whose own `.remote()`
  * declares `namespace`. Call an ancestor's namespace through the ancestor's route.
- * @param namespace - One of the route's own namespaces.
- * @param procedure - A query, mutation or file procedure of the namespace.
- * @param options - The root context, the input and the request.
+ * @param selector - One of the route's own namespaces and its query, mutation or file procedure.
+ * @param options - The root context, input, request and, for Effect routes, test runtime.
  * @returns How the call settled, with the cookies and headers it set.
  * @throws TypeError for a route Launch's `defineRoute` didn't make, a namespace the route
  * doesn't declare, an unknown procedure, a stream or a channel. Rejects when the runtime
@@ -252,10 +251,15 @@ export async function callProcedure<
   Name extends CallableName<OwnNamespaces<Route>[Namespace]>,
 >(
   route: Route,
-  namespace: Namespace,
-  procedure: Name,
+  selector: {
+    /** A namespace declared on this route. */
+    readonly namespace: Namespace;
+    /** A query, mutation or file procedure in that namespace. */
+    readonly procedure: Name;
+  },
   options: CallProcedureOptions<Route, ProcedureAt<Route, Namespace, Name>>,
 ): Promise<ProcedureCall<ProcedureAt<Route, Namespace, Name>>> {
+  const { namespace, procedure } = selector;
   const chain = launchChain(route);
 
   if (chain === undefined || chain.length === 0) {

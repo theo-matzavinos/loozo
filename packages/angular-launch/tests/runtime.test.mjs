@@ -39,6 +39,19 @@ const context = async ({ request }) => ({
 const application = { id: "launch-runtime-test-app", context };
 const request = new Request("http://127.0.0.1/todos", { headers: { cookie: "alice" } });
 
+test("RpcError defaults omitted and undefined fields and requires a declared message", () => {
+  for (const failure of [
+    { code: "FORBIDDEN" },
+    { code: "FORBIDDEN", data: undefined, message: undefined },
+  ]) {
+    const error = new RpcError(403, failure);
+    assert.equal(error.data, null);
+    assert.equal(error.message, frameworkFailures.FORBIDDEN.message);
+  }
+
+  assert.throws(() => new RpcError(404, { code: "MISSING" }), TypeError);
+});
+
 test("a result or a stage failure that isn't strict JSON answers INTERNAL over HTTP and direct dispatch, and is logged", async () => {
   const sparse = [];
 
@@ -337,7 +350,7 @@ test("only an exact framework frame is recognized, and aborting a call unsubscri
     ]) {
       assert.equal(recognizedError({ error: spoofed }, status, declared), undefined);
     }
-    assert.equal(client.test.read.isError(new RpcError(code, frame.status)), false);
+    assert.equal(client.test.read.isError(new RpcError(frame.status, { code })), false);
   }
 
   assert.equal(client.test.read.isError(new Error("network")), false);

@@ -202,7 +202,7 @@ test("current procedure identity, not code/class/lookalike, controls declared fa
     for (const thrown of [
       foreign,
       new Error("private exception"),
-      new RpcError("FORBIDDEN", 403),
+      new RpcError(403, { code: "FORBIDDEN" }),
       { code: "NOT_FOUND", status: 404, message: declaration.message, data: "private-lookalike" },
     ]) {
       procedures.write = mutation({
@@ -316,7 +316,11 @@ test("client mutation kind/cache, legitimate framework errors and declared trans
     assert.equal(requests.at(-1).transferCache, false);
     assert.equal(
       client.todos.write.isError(
-        new RpcError("NOT_FOUND", 404, { id: "fake" }, declaration.message),
+        new RpcError(404, {
+          code: "NOT_FOUND",
+          data: { id: "fake" },
+          message: declaration.message,
+        }),
       ),
       false,
     );

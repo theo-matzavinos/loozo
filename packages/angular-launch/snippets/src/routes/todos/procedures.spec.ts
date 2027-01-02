@@ -26,10 +26,14 @@ function rootContext(user: { id: string } | null) {
 
 describe("todos.complete", () => {
   it("completes the user's todo", async () => {
-    const call = await callProcedure(todos, "todos", "complete", {
-      context: rootContext({ id: "alice" }),
-      input: { id: "1" },
-    });
+    const call = await callProcedure(
+      todos,
+      { namespace: "todos", procedure: "complete" },
+      {
+        context: rootContext({ id: "alice" }),
+        input: { id: "1" },
+      },
+    );
 
     expect(call).toMatchObject({
       status: 200,
@@ -38,10 +42,14 @@ describe("todos.complete", () => {
   });
 
   it("answers NOT_FOUND for a todo the user doesn't have", async () => {
-    const call = await callProcedure(todos, "todos", "complete", {
-      context: rootContext({ id: "alice" }),
-      input: { id: "2" },
-    });
+    const call = await callProcedure(
+      todos,
+      { namespace: "todos", procedure: "complete" },
+      {
+        context: rootContext({ id: "alice" }),
+        input: { id: "2" },
+      },
+    );
 
     expect(call).toMatchObject({
       status: 404,
@@ -57,20 +65,28 @@ describe("todos.complete", () => {
   });
 
   it("refuses callers without a session through the signedIn stage", async () => {
-    const call = await callProcedure(todos, "todos", "complete", {
-      context: rootContext(null),
-      input: { id: "1" },
-    });
+    const call = await callProcedure(
+      todos,
+      { namespace: "todos", procedure: "complete" },
+      {
+        context: rootContext(null),
+        input: { id: "1" },
+      },
+    );
 
     expect(call).toMatchObject({ status: 403, error: { code: "FORBIDDEN" } });
   });
 
   it("rejects input the schema refuses", async () => {
-    const call = await callProcedure(todos, "todos", "complete", {
-      context: rootContext({ id: "alice" }),
-      // The input is typed, so input the schema refuses needs a cast.
-      input: { id: 1 } as never,
-    });
+    const call = await callProcedure(
+      todos,
+      { namespace: "todos", procedure: "complete" },
+      {
+        context: rootContext({ id: "alice" }),
+        // The input is typed, so input the schema refuses needs a cast.
+        input: { id: 1 } as never,
+      },
+    );
 
     expect(call).toMatchObject({
       status: 400,
@@ -84,9 +100,13 @@ describe("todos.complete", () => {
 
 describe("todos.list", () => {
   it("lists the user's todos", async () => {
-    const call = await callProcedure(todos, "todos", "list", {
-      context: rootContext({ id: "alice" }),
-    });
+    const call = await callProcedure(
+      todos,
+      { namespace: "todos", procedure: "list" },
+      {
+        context: rootContext({ id: "alice" }),
+      },
+    );
 
     expect(call).toMatchObject({ status: 200, result: [{ id: "1" }], cookies: [] });
   });

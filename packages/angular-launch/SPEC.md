@@ -181,6 +181,8 @@ A path that names no procedure fails with `RPC_NOT_FOUND`, status 404 and messag
 
 Generated browser metadata includes genuine kind and declared code/status/message only, not runtime schemas, handlers, stages or middleware. Clients validate exact frame shape, strict JSON, known code/status/message and, for framework failures, their exact data (`InvalidInputData` for `INVALID_INPUT`, otherwise `null`), then associate converted `RpcError` instances privately with namespace/procedure ownership. Arbitrary `RpcError` instances and another procedure's failures do not pass `.isError()`. Schema output validation remains server-side; the browser does not reimplement schemas. Procedure-specific `isError()` narrows to a discriminated union of declared schema-output data plus the fixed framework failures: `INVALID_INPUT` with `InvalidInputData`, the others with `null` data:
 
+`new RpcError(status, { code, data, message })` defaults omitted or undefined data to `null` and uses the framework message when none is supplied. A declared error requires a message. Constructing an error does not give it a procedure's identity.
+
 ```ts
 try {
   await route.remote.todos.complete({ id: "123" });
@@ -507,7 +509,7 @@ Launch ships two Angular CLI builders that own that lifecycle, adapted from the 
 
 ## Testing
 
-`callProcedure(route, namespace, procedure, { context, input?, request? })` from `/testing` runs one query, mutation or file procedure of a route in a test, without HTTP, and settles to `ProcedureCall`: the reply as the client would receive it.
+`callProcedure(route, { namespace, procedure }, { context, input?, request? })` from `/testing` runs one query, mutation or file procedure of a route in a test, without HTTP, and settles to `ProcedureCall`: the reply as the client would receive it. Launch reads the namespace and procedure at invocation, so reusing the selector for another call cannot change the first call.
 
 - **Route and namespace.** `route` is an authored route made by Launch's `defineRoute`, or a route below one. Its own record, the last of its contribution chain, must declare `namespace` in its `.remote()`: production binds each namespace to its declaring route's stages and `.use()` (§Route context stages), so an ancestor's namespace is called through the ancestor's route, and a route copy declares none. A route without a Launch chain, a namespace the record doesn't declare, an unknown procedure, a stream or a channel is a `TypeError`; the parameter types reject them too (`procedure` takes query, mutation and file names only).
 - **Effect runtime.** For every procedure under `.effect()`, options must also supply `runtime` explicitly. The test runtime must provide the services required by every possible selected route. Launch captures it at invocation and uses it for all child stages, middleware and the handler. Omission rejects before dispatch. Ordinary tests need no Effect installation.

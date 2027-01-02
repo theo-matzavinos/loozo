@@ -197,7 +197,7 @@ for (const path of ['schematics/collection.json','schematics/setup.js','schemati
 const router=JSON.parse(await readFile(require.resolve('@loozo/angular-router/package.json'),'utf8'));
 const entry=new URL(router.exports['./_generation'].types,'file://'+require.resolve('@loozo/angular-router/package.json'));
 assert.ok((await readFile(entry,'utf8')).includes('discoverLaunchRoutes'));
-assert.equal(typeof discoverLaunchRoutes,'function');assert.equal(typeof createValidationProgram,'function');assert.equal(new RpcError('FORBIDDEN',403).code,'FORBIDDEN');
+assert.equal(typeof discoverLaunchRoutes,'function');assert.equal(typeof createValidationProgram,'function');assert.equal(new RpcError(403, { code: 'FORBIDDEN' }).code,'FORBIDDEN');
 assert.deepEqual(Object.keys(client).sort(),['RpcError','RpcNotFound','RpcRedirect','defineRoute','frameworkFailures']);
 assert.deepEqual(Object.keys(angular).sort(),['rpcNavigationErrors','searchCookies']);
 // The optional peer isn't installed here: the root and server entries must not need it.

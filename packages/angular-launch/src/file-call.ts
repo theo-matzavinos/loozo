@@ -92,7 +92,7 @@ export function callFile(
   { signal }: FileCallOptions = {},
 ): Promise<Blob> {
   if (call.server) {
-    return Promise.reject(call.own(new RpcError("FORBIDDEN", 403)));
+    return Promise.reject(call.own(new RpcError(403, { code: "FORBIDDEN" })));
   }
 
   return new Promise((resolve, reject) => {

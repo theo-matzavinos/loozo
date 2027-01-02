@@ -116,19 +116,24 @@ root("", {})
 
 import { callProcedure } from "@loozo/angular-launch/testing";
 const context = { user: "bob" };
-const call = await callProcedure(todoRoute, "todo", "find", { context, runtime });
+const call = await callProcedure(
+  todoRoute,
+  { namespace: "todo", procedure: "find" },
+  { context, runtime },
+);
 if ("error" in call && call.error.code === "NOT_FOUND") {
   const _id: string = call.error.data.id;
 }
 if ("result" in call) {
   const _id: string = call.result.id;
 }
+const current = { namespace: "todos", procedure: "current" } as const;
 // @ts-expect-error Even ordinary handlers on an Effect tree require a test runtime.
-await callProcedure(todos, "todos", "current", { context });
+await callProcedure(todos, current, { context });
 // @ts-expect-error The supplied runtime must provide Session.
-await callProcedure(todos, "todos", "current", { context, runtime: other });
+await callProcedure(todos, current, { context, runtime: other });
 // @ts-expect-error Explicit undefined cannot select the application runtime.
-await callProcedure(todos, "todos", "current", { context, runtime: undefined });
+await callProcedure(todos, current, { context, runtime: undefined });
 
 const fromSession = root("", {})
   .effect(runtime)
@@ -142,8 +147,12 @@ const fromCache = root("", {})
   }));
 const chosen = usePrimary ? fromSession : fromCache;
 // @ts-expect-error The selected route might need Cache.
-await callProcedure(chosen, "lookup", "read", { context: {}, runtime });
-await callProcedure(chosen, "lookup", "read", { context: {}, runtime: both });
+await callProcedure(chosen, { namespace: "lookup", procedure: "read" }, { context: {}, runtime });
+await callProcedure(
+  chosen,
+  { namespace: "lookup", procedure: "read" },
+  { context: {}, runtime: both },
+);
 
 declare const ordinaryContext: { then: string; user: string };
 declare const schedule: { then: { at: number } };

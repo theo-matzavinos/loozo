@@ -494,11 +494,15 @@ test("completing a deleted todo", async () => {
     }),
   );
   try {
-    const reply = await callProcedure(route, "todos", "complete", {
-      runtime,
-      context: { user: { id: "alice" } },
-      input: { id: "gone" },
-    });
+    const reply = await callProcedure(
+      route,
+      { namespace: "todos", procedure: "complete" },
+      {
+        runtime,
+        context: { user: { id: "alice" } },
+        input: { id: "gone" },
+      },
+    );
     expect(reply).toMatchObject({
       status: 404,
       error: { code: "NOT_FOUND", data: { id: "gone" } },
@@ -1513,7 +1517,7 @@ A [file](#showing-and-downloading-files) call is a `GET` of its `url()` with `re
 
 ### Testing handlers, stages and middleware
 
-To test a procedure, call it with `callProcedure` from `@loozo/angular-launch/testing`. Pass the authored route, the default export of its `route.ts`, one of the route's own namespaces, the procedure's name and the context your root route's stage returns. The root stage doesn't run, so what it provides, such as the user or a database client, can be a fake. The rest of the [call order](#middleware) runs as on the server: the stages below the root, the route's middleware, input validation, the procedure's middleware and the handler.
+To test a procedure, call it with `callProcedure` from `@loozo/angular-launch/testing`. Pass the authored route (the default export of its `route.ts`), then `{ namespace, procedure }` to select a procedure in one of that route's own namespaces. In the third argument, supply `context` with the value your root route's stage would return. The root stage doesn't run, so what it provides, such as the user or a database client, can be a fake. The rest of the [call order](#middleware) runs as on the server: the stages below the root, the route's middleware, input validation, the procedure's middleware and the handler.
 
 [src/routes/todos/procedures.spec.ts](snippets/src/routes/todos/procedures.spec.ts)
 

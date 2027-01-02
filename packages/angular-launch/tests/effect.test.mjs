@@ -637,15 +637,27 @@ test("callProcedure requires a runtime and uses it for child stages, middleware 
         }),
         plain: query({ handler: () => "plain" }),
       },
+      archive: {
+        read: query({ handler: () => "archived" }),
+        plain: query({ handler: () => "archived plain" }),
+      },
     }));
   const context = { user: "alice" };
   for (const options of [{ context }, { context, runtime: undefined }]) {
     await assert.rejects(
-      callProcedure(child, "todos", "plain", options),
+      callProcedure(child, { namespace: "todos", procedure: "plain" }, options),
       /explicit Effect runtime/,
     );
   }
-  const reply = await callProcedure(child, "todos", "read", { context, runtime });
+  const selector = { namespace: "todos", procedure: "read" };
+  const first = callProcedure(child, selector, { context, runtime });
+  selector.procedure = "plain";
+  const second = callProcedure(child, selector, { context, runtime });
+  selector.namespace = "archive";
+  const third = callProcedure(child, selector, { context, runtime });
+  const [reply, plain, archived] = await Promise.all([first, second, third]);
+  assert.equal(archived.result, "archived plain");
+  assert.equal(plain.result, "plain");
   assert.deepEqual(reply.result, { user: "alice", stage: "test", handler: "test" });
   assert.equal(seen, "test");
   assert.equal(starts, 0);
@@ -661,9 +673,9 @@ test("callProcedure selects services before a caller can reuse its options", asy
       todos: { user: query({ handler: () => Effect.map(Session, String) }) },
     }));
   const options = { context: {}, runtime: alice };
-  const first = callProcedure(route, "todos", "user", options);
+  const first = callProcedure(route, { namespace: "todos", procedure: "user" }, options);
   options.runtime = bob;
-  const second = callProcedure(route, "todos", "user", options);
+  const second = callProcedure(route, { namespace: "todos", procedure: "user" }, options);
   const replies = await Promise.all([first, second]);
   assert.deepEqual(
     replies.map((reply) => reply.result),
