@@ -421,9 +421,11 @@ interface PayloadImport {
 function emitServer(
   sources: Sources,
   desired: Map<string, string>,
-  workspace: string,
-  appId: string,
-  translateSegments: boolean,
+  {
+    workspace,
+    appId,
+    translateSegments,
+  }: { workspace: string; appId: string; translateSegments: boolean },
 ): PayloadImport[] {
   const payloads: PayloadImport[] = [];
   const file = resolve(sources.output, "server.generated.ts");
@@ -897,7 +899,11 @@ async function generateLocked(
     .update("\0")
     .update(label(application, sources.output))
     .digest("hex");
-  const payloads = emitServer(sources, desired, application, appId, translateSegments);
+  const payloads = emitServer(sources, desired, {
+    workspace: application,
+    appId,
+    translateSegments,
+  });
 
   // Refuses links and special files below the output directory; the plan needs none of its paths.
   await walk(sources.output);
