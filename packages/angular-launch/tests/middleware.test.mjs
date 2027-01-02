@@ -24,7 +24,14 @@ function group(build, use = []) {
 async function call(app, { input = null, mode = "http", scope } = {}) {
   const bound = scope ?? createRequestScope(app, page);
 
-  return runProcedure(path, { input }, bound, app, bound.request, mode);
+  return runProcedure({
+    path,
+    envelope: { input },
+    scope: bound,
+    application: app,
+    request: bound.request,
+    mode,
+  });
 }
 
 const lengthSchema = {
@@ -129,7 +136,18 @@ test("a call runs the stages, the route's middleware, validation, the procedure'
   });
   const scope = createRequestScope(app, page);
 
-  assert.equal((await runProcedure(path, { input: 1 }, scope, app, scope.request)).status, 200);
+  assert.equal(
+    (
+      await runProcedure({
+        path,
+        envelope: { input: 1 },
+        scope,
+        application: app,
+        request: scope.request,
+      })
+    ).status,
+    200,
+  );
   assert.deepEqual(order, [
     "stage",
     "route middleware",
@@ -141,7 +159,13 @@ test("a call runs the stages, the route's middleware, validation, the procedure'
   order.length = 0;
 
   const fresh = createRequestScope(app, page);
-  const malformed = await runProcedure(path, { input: 1, extra: 2 }, fresh, app, fresh.request);
+  const malformed = await runProcedure({
+    path,
+    envelope: { input: 1, extra: 2 },
+    scope: fresh,
+    application: app,
+    request: fresh.request,
+  });
 
   assert.equal(malformed.status, 400);
   assert.deepEqual(order, []);
@@ -513,14 +537,14 @@ test("rendering refuses a mutation before any middleware runs", async () => {
     [counting],
   );
   const scope = createRequestScope(app, page);
-  const write = await runProcedure(
-    `/_rpc/${id}/write`,
-    { input: null },
+  const write = await runProcedure({
+    path: `/_rpc/${id}/write`,
+    envelope: { input: null },
     scope,
-    app,
-    scope.request,
-    "rendering",
-  );
+    application: app,
+    request: scope.request,
+    mode: "rendering",
+  });
 
   assert.equal(write.status, 403);
   assert.equal(runs, 0);

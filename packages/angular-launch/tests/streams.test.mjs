@@ -638,14 +638,14 @@ test("streams are refused during server rendering before any middleware runs", a
   };
   const page = new Request("http://test/live", { headers: { cookie: "alice" } });
   const scope = createRequestScope(application, page);
-  const reply = await runProcedure(
-    "/_rpc/live/watch",
-    { input: null },
+  const reply = await runProcedure({
+    path: "/_rpc/live/watch",
+    envelope: { input: null },
     scope,
-    bound(application, namespaces),
-    scope.request,
-    "rendering",
-  );
+    application: bound(application, namespaces),
+    request: scope.request,
+    mode: "rendering",
+  });
 
   assert.deepEqual(reply, {
     status: 403,

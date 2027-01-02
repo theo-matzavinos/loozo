@@ -77,13 +77,13 @@ const entryPoints = {
 
     return {
       async call(procedure) {
-        const reply = await runProcedure(
-          `/_rpc/${procedure}`,
-          { input: null },
+        const reply = await runProcedure({
+          path: `/_rpc/${procedure}`,
+          envelope: { input: null },
           scope,
           application,
-          scope.request,
-        );
+          request: scope.request,
+        });
 
         return { status: reply.status, body: reply.body };
       },
@@ -242,13 +242,13 @@ test("a stage function shared by two routes runs once per route", async () => {
   const scope = createRequestScope(application, new Request("http://localhost/inner"));
 
   async function depth(procedure) {
-    const reply = await runProcedure(
-      `/_rpc/${procedure}`,
-      { input: null },
+    const reply = await runProcedure({
+      path: `/_rpc/${procedure}`,
+      envelope: { input: null },
       scope,
       application,
-      scope.request,
-    );
+      request: scope.request,
+    });
 
     return reply.body;
   }
@@ -264,13 +264,13 @@ test("a scope one copy of the package created runs its stages when another copy 
   const dispatching = await import("../dist/server/dispatch.js?copy=dispatching");
   const { runs, application } = ownerFixture();
   const scope = creating.createRequestScope(application, new Request("http://localhost/child"));
-  const reply = await dispatching.runProcedure(
-    "/_rpc/child/x",
-    { input: null },
+  const reply = await dispatching.runProcedure({
+    path: "/_rpc/child/x",
+    envelope: { input: null },
     scope,
     application,
-    scope.request,
-  );
+    request: scope.request,
+  });
 
   assert.deepEqual([reply.status, reply.body], [200, "child user"]);
   assert.deepEqual(runs, { sP: 1, sC: 1, mP: 0, mC: 1 });
@@ -287,13 +287,13 @@ test("a scope one copy of the package created runs its stages when another copy 
   console.error = () => {};
 
   try {
-    failed = await dispatching.runProcedure(
-      "/_rpc/child/x",
-      { input: null },
-      failingScope,
-      failing.application,
-      failingScope.request,
-    );
+    failed = await dispatching.runProcedure({
+      path: "/_rpc/child/x",
+      envelope: { input: null },
+      scope: failingScope,
+      application: failing.application,
+      request: failingScope.request,
+    });
   } finally {
     console.error = previous;
   }

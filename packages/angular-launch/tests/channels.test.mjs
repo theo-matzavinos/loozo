@@ -413,14 +413,14 @@ test("RPC_NOT_FOUND for a non-channel over handleUpgrade and a channel over hand
 
   const page = new Request("http://test/chat", { headers: { cookie: "alice" } });
   const scope = createRequestScope(application, page);
-  const rendering = await runProcedure(
-    "/_rpc/chat/talk",
-    { input: null },
+  const rendering = await runProcedure({
+    path: "/_rpc/chat/talk",
+    envelope: { input: null },
     scope,
-    bound(application, namespaces),
-    scope.request,
-    "rendering",
-  );
+    application: bound(application, namespaces),
+    request: scope.request,
+    mode: "rendering",
+  });
 
   assert.deepEqual(rendering, {
     status: 403,

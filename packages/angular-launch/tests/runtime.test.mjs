@@ -63,13 +63,13 @@ test("a result or a stage failure that isn't strict JSON answers INTERNAL over H
     for (const value of values) {
       const routes = namespaces(({ query }) => ({ read: query({ handler: () => value }) }));
       const scope = createRequestScope(application, request);
-      const direct = await runProcedure(
+      const direct = await runProcedure({
         path,
-        { input: null },
+        envelope: { input: null },
         scope,
-        bound(application, routes),
-        scope.request,
-      );
+        application: bound(application, routes),
+        request: scope.request,
+      });
       const http = await handleRpc(
         bound(application, routes),
         new Request(`http://127.0.0.1${path}`, {
@@ -211,13 +211,13 @@ test("constructor/toString namespaces and own procedures work through native Htt
     const http = new HttpClient({
       handle: (request) =>
         new Observable((subscriber) => {
-          void runProcedure(
-            request.url,
-            request.body,
+          void runProcedure({
+            path: request.url,
+            envelope: request.body,
             scope,
-            bound(application, routes),
-            scope.request,
-          ).then((reply) => {
+            application: bound(application, routes),
+            request: scope.request,
+          }).then((reply) => {
             if (reply.status >= 400) {
               subscriber.error(
                 new HttpErrorResponse({

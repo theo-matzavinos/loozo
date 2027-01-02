@@ -171,13 +171,13 @@ test("schema failures send normalized path-indexed issues before procedure middl
   const expected = { status: 400, body: invalidFrame };
 
   await rendering(namespaces, async (backend, scope) => {
-    const direct = await runProcedure(
+    const direct = await runProcedure({
       path,
-      { input: "invalid" },
+      envelope: { input: "invalid" },
       scope,
-      bound(application, namespaces),
-      scope.request,
-    );
+      application: bound(application, namespaces),
+      request: scope.request,
+    });
     const rendered = await renderingReply(backend, new HttpRequest("POST", path, { input: "x" }));
 
     assert.deepEqual(direct, expected);
@@ -198,7 +198,13 @@ test("malformed envelopes and requests send INVALID_INPUT with no issues on ever
   await rendering(namespaces, async (backend, scope) => {
     for (const envelope of [{}, [], null, { input: "x", extra: true }]) {
       assert.deepEqual(
-        await runProcedure(path, envelope, scope, bound(application, namespaces), scope.request),
+        await runProcedure({
+          path,
+          envelope,
+          scope,
+          application: bound(application, namespaces),
+          request: scope.request,
+        }),
         expected,
       );
     }

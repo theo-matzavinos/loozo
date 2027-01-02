@@ -183,7 +183,16 @@ function bindRequestScope(application: ApplicationBinding, request: Request): Re
       binding,
       run,
       render: (path, envelope, pageRequest, signal, effects) =>
-        runProcedure(path, envelope, scope, application, pageRequest, "rendering", signal, effects),
+        runProcedure({
+          path,
+          envelope,
+          scope,
+          application,
+          request: pageRequest,
+          mode: "rendering",
+          signal,
+          effects,
+        }),
     } satisfies ScopeState,
   };
 
@@ -445,37 +454,50 @@ async function declaredReply(procedure: RuntimeProcedure, error: unknown): Promi
  * Stages, middleware and handlers set cookies and headers through `effects.control`; the
  * caller commits and applies them. A stage writes to the call that first ran it.
  *
- * @param path - The request path.
- * @param envelope - The parsed request body.
- * @param scope - The request scope whose stages the call runs.
- * @param application - The application binding the scope must belong to.
- * @param request - The request the scope must be bound to.
- * @param mode - `"http"` for browser `POST` requests (the default), `"get"` for a file
+ * @param call - The procedure request and its execution options.
+ * @param call.path - The request path.
+ * @param call.envelope - The parsed request body.
+ * @param call.scope - The request scope whose stages the call runs.
+ * @param call.application - The application binding the scope must belong to.
+ * @param call.request - The request the scope must be bound to.
+ * @param call.mode - `"http"` for browser `POST` requests (the default), `"get"` for a file
  * procedure's `GET`, `"socket"` for websocket upgrades, or `"rendering"` for calls made
  * during server rendering.
- * @param signal - The call's abort signal. Defaults to `request`'s signal.
- * @param effects - Collects the call's cookies and headers. Defaults to fresh effects
+ * @param call.signal - The call's abort signal. Defaults to `request`'s signal.
+ * @param call.effects - Collects the call's cookies and headers. Defaults to fresh effects
  * nothing reads.
- * @param start - Receives a stream's or channel's iterator once its handler returned it; the
+ * @param call.start - Receives a stream's or channel's iterator once its handler returned it; the
  * call then goes on until it ends. Without it, a stream fails with `INTERNAL`.
- * @param inbox - A channel's incoming messages.
- * @param track - Receives each rest of the call a middleware starts with `next()`, which can
+ * @param call.inbox - A channel's incoming messages.
+ * @param call.track - Receives each rest of the call a middleware starts with `next()`, which can
  * outlive the reply when the middleware didn't wait for it.
  * @returns The reply to send.
  */
-export async function runProcedure(
-  path: string,
-  envelope: unknown,
-  scope: RequestScope,
-  application: ApplicationBinding,
-  request: Request,
-  mode: "http" | "get" | "socket" | "rendering" = "http",
-  signal: AbortSignal = request.signal,
-  effects: ResponseEffects = createResponseEffects(),
-  start?: (stream: StreamStart) => void,
-  inbox?: ChannelInbox,
-  track: (continuation: Promise<unknown>) => void = () => undefined,
-): Promise<Reply> {
+export async function runProcedure({
+  path,
+  envelope,
+  scope,
+  application,
+  request,
+  mode = "http",
+  signal = request.signal,
+  effects = createResponseEffects(),
+  start,
+  inbox,
+  track = () => undefined,
+}: {
+  path: string;
+  envelope: unknown;
+  scope: RequestScope;
+  application: ApplicationBinding;
+  request: Request;
+  mode?: "http" | "get" | "socket" | "rendering" | undefined;
+  signal?: AbortSignal | undefined;
+  effects?: ResponseEffects | undefined;
+  start?: ((stream: StreamStart) => void) | undefined;
+  inbox?: ChannelInbox | undefined;
+  track?: ((continuation: Promise<unknown>) => void) | undefined;
+}): Promise<Reply> {
   try {
     assertBoundScope(scope, application, request);
 
@@ -915,21 +937,20 @@ export async function handleRpc(
     const signal = AbortSignal.any([scope.request.signal, cancel.signal]);
     const started = Promise.withResolvers<StreamStart>();
     const continuations: Promise<unknown>[] = [];
-    const outcome = runProcedure(
-      url.pathname,
+    const outcome = runProcedure({
+      path: url.pathname,
       envelope,
       scope,
       application,
-      scope.request,
-      "http",
+      request: scope.request,
+      mode: "http",
       signal,
       effects,
-      started.resolve,
-      undefined,
-      (continuation) => {
+      start: started.resolve,
+      track: (continuation) => {
         continuations.push(continuation);
       },
-    );
+    });
 
     holdCall(waitUntil, callSettlement(outcome, continuations));
 
@@ -1037,21 +1058,19 @@ async function handleFileRequest(
   try {
     const scope = bindRequestScope(application, request);
     const continuations: Promise<unknown>[] = [];
-    const outcome = runProcedure(
-      url.pathname,
+    const outcome = runProcedure({
+      path: url.pathname,
       envelope,
       scope,
       application,
-      scope.request,
-      "get",
-      scope.request.signal,
+      request: scope.request,
+      mode: "get",
+      signal: scope.request.signal,
       effects,
-      undefined,
-      undefined,
-      (continuation) => {
+      track: (continuation) => {
         continuations.push(continuation);
       },
-    );
+    });
 
     holdCall(waitUntil, callSettlement(outcome, continuations));
     reply = await outcome;

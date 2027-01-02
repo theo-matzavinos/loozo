@@ -852,14 +852,14 @@ test("a handler result that isn't a Blob is INTERNAL, logged, with the call's co
 test("a file call while rendering is FORBIDDEN before any stage", async () => {
   const { app, seen } = setup();
   const scope = createRequestScope(app, new Request(`${origin}/page`));
-  const reply = await runProcedure(
-    "/_rpc/files/content",
-    { input: { id: "a" } },
+  const reply = await runProcedure({
+    path: "/_rpc/files/content",
+    envelope: { input: { id: "a" } },
     scope,
-    app,
-    scope.request,
-    "rendering",
-  );
+    application: app,
+    request: scope.request,
+    mode: "rendering",
+  });
 
   assert.equal(reply.status, 403);
   assert.deepEqual(reply.body, forbiddenFrame);
