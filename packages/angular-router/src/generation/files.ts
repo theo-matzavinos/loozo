@@ -207,9 +207,10 @@ export async function workspacePaths(workspace: string) {
 
         if (info?.isSymbolicLink()) {
           const target = realpathSync(ancestor);
+          const mapped = resolve(target, relative(ancestor, absolute));
 
-          if (target === canonical) {
-            return resolve(canonical, relative(ancestor, absolute));
+          if (contains(target, canonical) && contains(canonical, mapped)) {
+            return mapped;
           }
 
           // A source/output link cannot become legitimate by resolving its target.

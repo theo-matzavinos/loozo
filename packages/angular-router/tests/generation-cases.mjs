@@ -1262,6 +1262,31 @@ test("a tsconfig in config/ts/ reached through a workspace link checks sources a
   assert.equal(await project.read("config/ts/tsconfig.app.json"), appConfig);
 });
 
+test("a scan through a workspace parent link preserves links inside the workspace for audit", async (t) => {
+  const project = await filesystemProject();
+  const access = await mkdtemp(resolve(dirname(scratch), "access-"));
+  t.after(() => rm(access, { recursive: true, force: true }));
+  const link = resolve(access, "projects");
+  await symlink(scratch, link, "dir");
+  const workspace = resolve(link, relative(scratch, project.root));
+
+  await project.page("docs");
+  const scanDirectories = [resolve(workspace, "src/routes")];
+  await project.generate({ scanDirectories });
+  await project.generate({ scanDirectories, check: true });
+  assert.match(await project.routes(), /path: "docs"/);
+  await project.generate({ check: true });
+
+  await symlink(project.root, resolve(project.root, "back"), "dir");
+  t.after(() => fsp.unlink(resolve(project.root, "back")));
+  await project.page("pending");
+  await assert.rejects(
+    project.generate({ scanDirectories: [resolve(workspace, "back/src/routes")] }),
+    /Unsafe source\/output symbolic link/,
+  );
+  assert.equal(await project.exists("src/routes/pending/route.ts"), false);
+});
+
 // TypeScript's default rootDir, the tsconfig's directory, also maps a package's output paths back
 // to sources below it. The router keeps that default while its scan directory lies inside the
 // tsconfig's directory, wherever its output goes, and supplies the workspace root only when the
