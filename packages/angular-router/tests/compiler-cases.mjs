@@ -2773,6 +2773,45 @@ accept(
   3,
   "chatPage.link({ close: true });\nvoid chatPage.navigate({ close: true, replaceUrl: true });",
 );
+// A variable bypasses the excess property check that already rejects inline targets.
+for (const method of ["link", "navigate"]) {
+  for (const [name, handle, values] of [
+    ["own params", "chatPage", 'params: { room: "a" }'],
+    ["own primary", "homePage", "to: undefined"],
+    ["parent", "editPage", 'to: "..", params: { id: 1 }'],
+    ["destination", "homePage", 'to: chatDestination, params: { room: "a" }'],
+  ]) {
+    swap(
+      `stored close with ${name} on ${method}`,
+      3,
+      `const open = { ${values} } as const;
+       const mixed = { ...open, close: true } as const;
+       void ${handle}.${method}(§);`,
+      "open",
+      "mixed",
+      "assign",
+    );
+  }
+  swap(
+    `stored undefined close on ${method}`,
+    3,
+    `const open = { params: { room: "a" } };
+     const mixed = { ...open, close: undefined };
+     void chatPage.${method}(§);`,
+    "open",
+    "mixed",
+    "assign",
+  );
+  cases.at(-1).expect = (exactOptional) => (exactOptional ? "assign" : "accept");
+  accept(
+    `stored branch closes on ${method}`,
+    3,
+    `const own = { close: true } as const;
+     const target = { to: chatDestination, close: true } as const;
+     void chatPage.${method}(own);
+     void homePage.${method}(target);`,
+  );
+}
 swap(
   "a branch close with values",
   3,
