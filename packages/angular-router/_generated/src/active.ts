@@ -215,7 +215,7 @@ export function injectGeneratedActiveRoute<Types extends RouteTypeMap>(): Signal
     }
 
     const chain: ActiveEntryHandle[] = [...(parent?.handle.chain ?? [])];
-    const destinationHandle = createDestinationHandle(own, up, router, view, current);
+    const destinationHandle = createDestinationHandle({ own, up, router, view, current });
     const handle: ActiveEntryHandle = {
       ...destinationHandle,
       is: (destination) => {

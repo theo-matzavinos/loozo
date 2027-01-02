@@ -224,6 +224,14 @@ export const constructed: ReadonlyArray<{ name: string; enters: string[]; histor
     ]),
   },
   {
+    name: "the active child links to itself and its parent with retained search",
+    enters: ["active handle", "parent selector", "copied scalar"],
+    history: historyOf(keysOfOrders, "C", [
+      { state: { record: "C", raws: orders } },
+      { target: "up", state: { record: "C", raws: orders } },
+    ]),
+  },
+  {
     name: "the parent selector and an ancestor's handle",
     enters: ["parent selector", "ancestor handle", "copied scalar"],
     history: historyOf(keysOfOrders, "C", [
