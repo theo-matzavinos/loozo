@@ -4841,6 +4841,86 @@ export default defineRoute("", {})
   assert.equal(read(after, "route"), read(before, "route"));
 });
 
+test("route copies: removed line breaks keep diagnostics on the authored line", async () => {
+  const project = await extensionProject();
+  for (const separator of ["\n", "\r\n", "\r", "\u2028", "\u2029"]) {
+    const source = [
+      'import { defineRoute } from "@fixture/route-extension";',
+      'export default defineRoute("x", {})',
+      "  .context(() => ({ value: `a" + separator + "b` }))",
+      "  .title(123);",
+    ].join("\n");
+    await assert.rejects(project.analyze({ x: source }), /route\.ts:5:10: TS2345/);
+  }
+});
+
+test("route copies: mixed line breaks preserve retained text and the first generated line", async () => {
+  const project = await extensionProject();
+  const header = 'import { defineRoute } from "@fixture/route-extension";';
+  const root = 'export default defineRoute("x", {})';
+  const prefix = 'const prefix = "A\u2028B\u2029C\u2028D\u2029E";';
+  const title = "  .title(() => prefix + `before\n  \nafter`);";
+  const mixed = [header, prefix, root, '  .context(() => ({ label: "F\u2028G" }))', title].join(
+    "\n",
+  );
+  const { desired } = await project.analyze({ x: mixed });
+  const route = desired.get(resolve(project.root, "src/routes/x/route.generated.ts"));
+  assert(route.includes(prefix));
+  assert(route.includes(title));
+
+  // The CR before the removed declaration must not combine with its replacement LF.
+  const source =
+    header + '\rconst dead = "A\u2028B";\n' + root + "\n  .context(() => ({ dead }));\u2029";
+  const result = await project.analyze({ x: source });
+  for (const kind of ["destination", "route"]) {
+    const copy = result.desired.get(
+      resolve(project.root, "src/routes/x/" + kind + ".generated.ts"),
+    );
+    assert.equal(
+      copy.split("\n").findIndex((line) => line.includes("const routegen$")),
+      3,
+    );
+    assert(copy.includes("\u2029import "));
+  }
+
+  await project.write("src/missing.ts", "export {};\n");
+  await assert.rejects(
+    project.analyze({ x: source }, { "@loozo/angular-router/_generated": ["./src/missing.ts"] }),
+    /destination\.generated\.ts:6:10: TS2305/,
+  );
+});
+
+test("route copies: generated paths keep separators out of the authored line count", async () => {
+  const project = await extensionProject();
+  const directory = "a\u2028b\u2029c";
+  const escaped = "a\\u2028b\\u2029c";
+  const helper = "function modeCodec() { return enumParam([`before\n  \nafter`]); }";
+  const { desired } = await project.analyze({
+    [directory]: [
+      'import { defineRoute, enumParam } from "@loozo/angular-router";',
+      'export default defineRoute("x", { search: { mode: modeCodec() } });',
+      helper,
+      // Removing this statement must not blank the spaces in the retained template.
+      "const unused = 1;",
+    ].join("\n"),
+    child: [
+      'import { defineRoute } from "@loozo/angular-router";',
+      `import parent from "../${escaped}/route.js";`,
+      'export default defineRoute("child", { parent });',
+    ].join("\n"),
+  });
+
+  const destination = desired.get(
+    resolve(project.root, "src/routes", directory, "destination.generated.ts"),
+  );
+  assert(destination.includes(helper));
+  assert(destination.includes(`"src/routes/${escaped}/route.ts"`));
+  for (const kind of ["destination", "route"]) {
+    const copy = desired.get(resolve(project.root, "src/routes/child", kind + ".generated.ts"));
+    assert(copy.includes(`"../${escaped}/${kind}.generated.js"`));
+  }
+});
+
 test("route copies: a directive goes with its target line's code and stays while the line keeps some", async () => {
   const project = await extensionProject();
 

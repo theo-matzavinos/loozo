@@ -1617,13 +1617,8 @@ function validateCopies(
 
   // Lines past the declaration's own are the copy's generated tail.
   function aligned(declaration: Declaration, line: number): boolean {
-    let lines = declaration.source.getLineStarts().length;
-
-    if (/\r?\n$/.test(declaration.source.text)) {
-      lines -= 1;
-    }
-
-    return line < lines;
+    const start = declaration.source.getLineStarts()[line];
+    return start !== undefined && start < declaration.source.text.length;
   }
 
   function location(declaration: Declaration, copy: string, position: number): string {
