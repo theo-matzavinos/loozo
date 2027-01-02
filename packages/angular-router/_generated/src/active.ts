@@ -237,7 +237,7 @@ export function injectGeneratedActiveRoute<Types extends RouteTypeMap>(): Signal
     const stamp = recordExtension(record);
 
     if (stamp) {
-      addMembers(handle, stamp.runtime, stamp.chain, injector);
+      addMembers(handle, stamp, injector);
     }
 
     chain.push(handle);

@@ -29,9 +29,6 @@ import {
   type AnyRoute,
   type Branch,
   type OutletOf,
-  type ContributionRecord,
-  type ExtensionSpec,
-  type RuntimeExtension,
   type Destination,
   type ParamsOf,
   type SearchOf,
@@ -46,6 +43,7 @@ import { injectNavigationState, type NavigationState } from "./base.js";
 import { compose, type Composition } from "./compose.js";
 import { observeRecord, ownRecord, type RouteView } from "./handle.js";
 import { destinationOf } from "./inputs.js";
+import type { RecordExtension } from "./record.js";
 import { retainedSearch } from "./retain.js";
 
 type DataOf<Target> = Target extends { readonly __data?: infer Data }
@@ -407,7 +405,7 @@ export function injectGeneratedRoute<
   const slot = routeMetadata(route).extension;
 
   if (slot?.declared) {
-    addMembers(handle, slot.runtime, slot.chain, inject(Injector));
+    addMembers(handle, slot, inject(Injector));
   }
 
   return handle as Handle<Target, Parent> & Members;
@@ -417,15 +415,10 @@ export function injectGeneratedRoute<
  * Defines the extension's members on a handle by their own property descriptors, so a
  * getter runs at its first read, not here.
  */
-export function addMembers(
-  handle: object,
-  runtime: RuntimeExtension<ExtensionSpec>,
-  chain: readonly ContributionRecord[],
-  injector: Injector,
-): void {
+export function addMembers(handle: object, extension: RecordExtension, injector: Injector): void {
   Object.defineProperties(
     handle,
-    Object.getOwnPropertyDescriptors(runtime.handle(chain, injector)),
+    Object.getOwnPropertyDescriptors(extension.runtime.handle(extension.chain, injector)),
   );
 }
 

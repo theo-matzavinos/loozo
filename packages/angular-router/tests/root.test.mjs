@@ -2100,7 +2100,7 @@ test("extension record stamps carry the copy's runtime and chain, and handle mem
   const handle = { params: "own" };
   const injector = {};
 
-  addMembers(handle, runtime, slot.chain, injector);
+  addMembers(handle, { runtime, chain: slot.chain }, injector);
   assert.equal(reads, 0);
   assert.equal(typeof Object.getOwnPropertyDescriptor(handle, "member").get, "function");
   assert.deepEqual(handle.member, { chain: slot.chain, injector });
