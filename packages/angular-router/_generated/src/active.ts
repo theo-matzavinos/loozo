@@ -196,13 +196,19 @@ export function injectGeneratedActiveRoute<Types extends RouteTypeMap>(): Signal
   let destroyed = false;
   let selected: ActiveEntryHandle | undefined;
 
-  function createEntry(
-    record: Route | null,
-    view: RouteView,
-    releases: readonly (() => void)[],
-    { destination: own, up }: RecordFacts,
-    parent: Entry | undefined,
-  ): Entry {
+  function createEntry({
+    record,
+    view,
+    releases,
+    facts: { destination: own, up },
+    parent,
+  }: {
+    record: Route | null;
+    view: RouteView;
+    releases: readonly (() => void)[];
+    facts: RecordFacts;
+    parent: Entry | undefined;
+  }): Entry {
     // The own destination and its declaration ancestors'.
     const destinations: Destination<AnyRoute>[] = [];
 
@@ -271,13 +277,13 @@ export function injectGeneratedActiveRoute<Types extends RouteTypeMap>(): Signal
   ): Entry {
     const releases: (() => void)[] = [];
 
-    return createEntry(
-      activated.routeConfig,
-      observe(activated, facts.destination, releases),
+    return createEntry({
+      record: activated.routeConfig,
+      view: observe(activated, facts.destination, releases),
       releases,
       facts,
       parent,
-    );
+    });
   }
 
   // Seeded entries hold no subscriptions until adoption.
@@ -300,7 +306,7 @@ export function injectGeneratedActiveRoute<Types extends RouteTypeMap>(): Signal
         title: computed(() => source().title()),
       };
       const releases: (() => void)[] = [];
-      const entry = createEntry(record, view, releases, facts, parent);
+      const entry = createEntry({ record, view, releases, facts, parent });
 
       created.push({ entry, destination: facts.destination, source, releases });
       parent = entry;
