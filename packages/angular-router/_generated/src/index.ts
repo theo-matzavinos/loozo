@@ -367,9 +367,20 @@ export function nativeOptions(route: AnyRoute): Record<string, unknown> {
  * ActivatedRoute when that carries the copy's destination, else the nearest record above it
  * in the caller's router state that does. `up` is the destination of
  * the copy's `..` target, as generation resolved it; omitted when there is none.
+ */
+export function injectGeneratedRoute<
+  Target extends AnyRoute,
+  Parent extends Destination<AnyRoute> = never,
+>(route: Target, up?: Parent): Handle<Target, Parent>;
+/**
  * `Members` is what generation says the route's extension adds; for a route an
  * extension's factory made, the handle gets them from the extension's `handle`.
  */
+export function injectGeneratedRoute<
+  Target extends AnyRoute,
+  Parent extends Destination<AnyRoute> = never,
+  Members extends object = {},
+>(route: Target, up?: Parent): Handle<Target, Parent> & Members;
 export function injectGeneratedRoute<
   Target extends AnyRoute,
   Parent extends Destination<AnyRoute> = never,
