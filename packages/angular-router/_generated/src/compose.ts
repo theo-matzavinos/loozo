@@ -60,34 +60,23 @@ export function compose(base: UrlTree, input: Composition): UrlTree {
       remove(current.named, anchor.length, outlet);
     }
 
-    return build(current.primary, current.named, base.queryParams, base.fragment);
+    return build(current.primary, current.named, base);
   }
 
   const target = flatten(input.open);
 
   if (target.named.size === 0) {
-    return build(
-      target.primary,
-      surviving(current, target.primary),
-      input.open.queryParams,
-      input.open.fragment,
-    );
+    return build(target.primary, surviving(current, target.primary), input.open);
   }
 
   if (prefix(target.primary, current.primary)) {
-    return build(
-      current.primary,
-      opened(current.named, target.named),
-      base.queryParams,
-      base.fragment,
-    );
+    return build(current.primary, opened(current.named, target.named), base);
   }
 
   return build(
     target.primary,
     opened(surviving(current, target.primary), target.named),
-    input.open.queryParams,
-    input.open.fragment,
+    input.open,
   );
 }
 
@@ -134,11 +123,23 @@ function prefix(anchor: readonly UrlSegment[], path: readonly UrlSegment[]): boo
 // The base's groups whose concrete anchor in the base is also the new path's prefix.
 function surviving({ primary, named }: Flat, to: readonly UrlSegment[]): Named {
   const kept: Named = new Map();
+  let matched = 0;
 
+  // flatten visits anchors in path order. A mismatch rules out every later anchor.
   for (const [position, parents] of named) {
-    if (prefix(primary.slice(0, position), to)) {
-      kept.set(position, parents);
+    if (position > to.length) {
+      break;
     }
+
+    while (matched < position) {
+      if (primary[matched].path !== to[matched].path) {
+        return kept;
+      }
+
+      matched++;
+    }
+
+    kept.set(position, parents);
   }
 
   return kept;
@@ -232,8 +233,7 @@ function copyParams(params: Params): Params {
 function build(
   primary: readonly UrlSegment[],
   named: Named,
-  queryParams: Params,
-  fragment: string | null,
+  { queryParams, fragment }: UrlTree,
 ): UrlTree {
   // At position zero a pathless primary child with outlets would start
   // the URL with //, so Angular would discard the path. Join the lists
@@ -256,6 +256,7 @@ function build(
   }
 
   splits.sort((a, b) => a - b);
+  let nextSplit = 0;
 
   function childrenAt(position: number, index = 0): Record<string, UrlSegmentGroup> {
     const parents = named.get(position) ?? [];
@@ -268,7 +269,11 @@ function build(
     if (index + 1 < parents.length) {
       children[PRIMARY_OUTLET] = new UrlSegmentGroup([], childrenAt(position, index + 1));
     } else if (position < primary.length) {
-      const end = splits.find((split) => split > position) ?? primary.length;
+      while (nextSplit < splits.length && splits[nextSplit] <= position) {
+        nextSplit++;
+      }
+
+      const end = splits[nextSplit] ?? primary.length;
 
       children[PRIMARY_OUTLET] = new UrlSegmentGroup(
         primary.slice(position, end).map(copySegment),
