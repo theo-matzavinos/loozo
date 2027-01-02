@@ -858,7 +858,7 @@ export async function handleRpc(
   }
 
   if (request.method === "GET") {
-    return handleFileRequest(application, request, url, waitUntil);
+    return handleFileRequest(application, { request, url, waitUntil });
   }
 
   const contentType = request.headers.get("content-type");
@@ -999,9 +999,15 @@ const scriptLikeDestinations = new Set([
  */
 async function handleFileRequest(
   application: ApplicationBinding,
-  request: Request,
-  url: URL,
-  waitUntil: HandleOptions["waitUntil"],
+  {
+    request,
+    url,
+    waitUntil,
+  }: {
+    request: Request;
+    url: URL;
+    waitUntil: HandleOptions["waitUntil"];
+  },
 ): Promise<Response> {
   const envelope = queryEnvelope(url);
 
