@@ -14,11 +14,10 @@ import {
   OrigamiRadioGroupItem,
 } from "@loozo/origami-ui/radio-group";
 import {
-  OrigamiTabs,
-  OrigamiTabsIndicator,
-  OrigamiTabsList,
-  OrigamiTabsTrigger,
-} from "@loozo/origami-ui/tabs";
+  OrigamiToggleGroupSingle,
+  OrigamiToggleGroupIndicator,
+  OrigamiToggleGroupItem,
+} from "@loozo/origami-ui/toggle-group";
 
 /** Marks its host `data-attached` once a browser creates it: a block's client attachment. */
 @Directive({ selector: "[splitAttached]" })
@@ -31,7 +30,7 @@ export class SplitAttached {
 }
 
 // SI2. Two groups whose Indicator and selected item sit in different `@defer (hydrate when …)`
-// blocks inside the same frame, woken by buttons outside them: the Tabs wakes its Indicator first,
+// blocks inside the same frame, woken by buttons outside them: the ToggleGroup wakes its Indicator first,
 // the RadioGroup its selected item first. Without incremental hydration the server renders the
 // blocks' placeholders and the browser renders the blocks on idle.
 @Component({
@@ -39,10 +38,9 @@ export class SplitAttached {
   encapsulation: ViewEncapsulation.None,
   host: { "[attr.data-client-rendered]": "clientRendered" },
   imports: [
-    OrigamiTabs,
-    OrigamiTabsList,
-    OrigamiTabsTrigger,
-    OrigamiTabsIndicator,
+    OrigamiToggleGroupSingle,
+    OrigamiToggleGroupItem,
+    OrigamiToggleGroupIndicator,
     OrigamiRadioGroup,
     OrigamiRadioGroupItem,
     OrigamiRadioGroupIndicator,
@@ -73,11 +71,11 @@ export class SplitAttached {
     </button>
     <output data-testid="fixture-attached">{{ attached() }}</output>
 
-    <button type="button" data-testid="wake-tabs-mark" (click)="tabsMark.set(true)">
-      Wake the Tabs Indicator
+    <button type="button" data-testid="wake-single-mark" (click)="singleMark.set(true)">
+      Wake the ToggleGroup Indicator
     </button>
-    <button type="button" data-testid="wake-tabs-item" (click)="tabsItem.set(true)">
-      Wake the selected Tab
+    <button type="button" data-testid="wake-single-item" (click)="singleItem.set(true)">
+      Wake the pressed item
     </button>
     <button type="button" data-testid="wake-radio-mark" (click)="radioMark.set(true)">
       Wake the RadioGroup Indicator
@@ -86,25 +84,31 @@ export class SplitAttached {
       Wake the checked radio
     </button>
 
-    <div ogTabs value="b" data-testid="split-tabs">
-      <div ogTabsList aria-label="Split tabs" class="split-frame" data-testid="split-tabs-frame">
-        <button ogTabsTrigger value="a" data-testid="split-tab-a">Tab a</button>
-        @defer (hydrate when tabsItem()) {
-          <button ogTabsTrigger value="b" splitAttached data-testid="split-tab-b">Tab b</button>
-        } @placeholder {
-          <span>Tab b</span>
-        }
-        @defer (hydrate when tabsMark()) {
-          <span
-            ogTabsIndicator
-            class="split-mark"
-            splitAttached
-            data-testid="split-tabs-mark"
-          ></span>
-        } @placeholder {
-          <span></span>
-        }
-      </div>
+    <div
+      ogToggleGroupSingle
+      value="b"
+      aria-label="Split toggles"
+      class="split-frame"
+      data-testid="split-single-frame"
+    >
+      <button ogToggleGroupItem value="a" data-testid="split-single-a">Item a</button>
+      @defer (hydrate when singleItem()) {
+        <button ogToggleGroupItem value="b" splitAttached data-testid="split-single-b">
+          Item b
+        </button>
+      } @placeholder {
+        <span>Item b</span>
+      }
+      @defer (hydrate when singleMark()) {
+        <span
+          ogToggleGroupIndicator
+          class="split-mark"
+          splitAttached
+          data-testid="split-single-mark"
+        ></span>
+      } @placeholder {
+        <span></span>
+      }
     </div>
 
     <div
@@ -138,8 +142,8 @@ export class SplitAttached {
 export class SelectionIndicatorSplitFixture {
   readonly clientRendered = isPlatformBrowser(inject(PLATFORM_ID)) || null;
   readonly attached = signal(false);
-  readonly tabsMark = signal(false);
-  readonly tabsItem = signal(false);
+  readonly singleMark = signal(false);
+  readonly singleItem = signal(false);
   readonly radioMark = signal(false);
   readonly radioItem = signal(false);
 }

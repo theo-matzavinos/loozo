@@ -24,7 +24,7 @@ export class TabsProbe {
       ogTabs
       [(value)]="manual"
       orientation="vertical"
-      activation="manual"
+      activationMode="manual"
       (valueChange)="manualOutputs.update(increment)"
       data-tabs-case="manual"
     >
@@ -46,16 +46,21 @@ export class TabsProbe {
       <section ogTabs [(value)]="rtl" data-tabs-case="rtl">
         <div ogTabsList aria-label="Right-to-left" data-role="list">
           <button ogTabsTrigger value="first" data-role="first">First</button>
-          <button ogTabsTrigger value="second" data-role="second">Second</button>
+          <button ogTabsTrigger value="monthly-reports" data-role="second">Monthly reports</button>
           <button ogTabsTrigger value="third" data-role="third">Third</button>
         </div>
+        <div ogTabsPanel value="first">First content</div>
+        <div ogTabsPanel value="monthly-reports">Reports</div>
+        <div ogTabsPanel value="third">Third content</div>
         <output data-role="value">{{ rtl() }}</output>
       </section>
       <section ogTabs [(value)]="rtlVertical" orientation="vertical" data-tabs-case="rtl-vertical">
         <div ogTabsList aria-label="Right-to-left vertical" data-role="list">
           <button ogTabsTrigger value="first" data-role="first">First</button>
-          <button ogTabsTrigger value="second" data-role="second">Second</button>
+          <button ogTabsTrigger value="monthly-reports" data-role="second">Monthly reports</button>
         </div>
+        <div ogTabsPanel value="first">First content</div>
+        <div ogTabsPanel value="monthly-reports">Reports</div>
         <output data-role="value">{{ rtlVertical() }}</output>
       </section>
     </div>
@@ -75,6 +80,7 @@ export class TabsProbe {
           <div ogTabsPanel value="x" tabsProbe #innerProbe="tabsProbe" data-role="inner-panel-x">
             Inner X content
           </div>
+          <div ogTabsPanel value="y">Inner Y content</div>
           <output data-role="inner-shared">{{ innerTabs.state === innerProbe.state }}</output>
           <output data-role="independent">{{ innerTabs.state !== outerTabs.state }}</output>
         </section>

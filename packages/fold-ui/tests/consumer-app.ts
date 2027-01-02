@@ -4615,48 +4615,48 @@ export class ListParts {}
     </section>
     <app-file-fields />
     <section id="layers" class="grid gap-8 p-5">
-      <section zzTabs [(value)]="view" #tabs="zzTabs" id="tabs">
-        <div zzTabsList aria-label="Contract lists" id="tabs-list">
-          <button zzTabsTrigger value="all" id="tab-all">All contracts</button>
-          <button zzTabsTrigger value="drafts" id="tab-drafts">
+      <section zzTabs [(value)]="view" #tabs="zzTabs" data-testid="tabs">
+        <div zzTabsList aria-label="Contract lists" data-testid="tabs-list">
+          <button zzTabsTrigger value="all" data-testid="tab-all">All contracts</button>
+          <button zzTabsTrigger value="drafts" data-testid="tab-drafts">
             Drafts <span class="text-label font-normal text-muted-foreground tabular-nums">3</span>
           </button>
-          <button zzTabsTrigger value="archived" disabled id="tab-archived">
+          <button zzTabsTrigger value="archived" disabled data-testid="tab-archived">
             <svg lucideArchive aria-hidden="true"></svg> Archived
           </button>
-          <button zzTabsTrigger value="reports" id="tab-reports">Reports</button>
+          <button zzTabsTrigger value="reports" data-testid="tab-reports">Reports</button>
         </div>
-        <div zzTabsPanel value="all" id="panel-all">
+        <div zzTabsPanel value="all" data-testid="panel-all">
           <p>Every contract.</p>
-          <section zzTabs value="active" id="inner-tabs">
+          <section zzTabs value="active" data-testid="inner-tabs">
             <div zzTabsList aria-label="Contract states">
-              <button zzTabsTrigger value="active" id="inner-active">Active</button>
-              <button zzTabsTrigger value="ended" id="inner-ended">Ended</button>
+              <button zzTabsTrigger value="active" data-testid="inner-active">Active</button>
+              <button zzTabsTrigger value="ended" data-testid="inner-ended">Ended</button>
             </div>
             <div zzTabsPanel value="active">Active contracts.</div>
             <div zzTabsPanel value="ended">Ended contracts.</div>
           </section>
         </div>
-        <div zzTabsPanel value="drafts" class="grid" id="panel-drafts">Draft contracts.</div>
-        <div zzTabsPanel value="archived" id="panel-archived">Archived contracts.</div>
-        <div zzTabsPanel value="reports" id="panel-reports">
+        <div zzTabsPanel value="drafts" class="grid" data-testid="panel-drafts">
+          Draft contracts.
+        </div>
+        <div zzTabsPanel value="archived" data-testid="panel-archived">Archived contracts.</div>
+        <div zzTabsPanel value="reports" data-testid="panel-reports">
           @if (tabs.state.value() === "reports") {
             <p id="reports-body">Reports.</p>
           }
         </div>
       </section>
 
-      <section zzTabs orientation="vertical" value="profile" id="vtabs">
-        <div zzTabsList aria-label="Settings" id="vtabs-list">
-          <button zzTabsTrigger value="profile" id="vtab-profile">Profile</button>
-          <button zzTabsTrigger value="security" id="vtab-security">Security</button>
-          <button zzTabsTrigger value="billing" disabled focusableWhenDisabled id="vtab-billing">
-            Billing
-          </button>
-          <button zzTabsTrigger value="team" disabled id="vtab-team">Team</button>
+      <section zzTabs orientation="vertical" value="profile" data-testid="vtabs">
+        <div zzTabsList aria-label="Settings" data-testid="vtabs-list">
+          <button zzTabsTrigger value="profile" data-testid="vtab-profile">Profile</button>
+          <button zzTabsTrigger value="security" data-testid="vtab-security">Security</button>
+          <button zzTabsTrigger value="billing" disabled data-testid="vtab-billing">Billing</button>
+          <button zzTabsTrigger value="team" disabled data-testid="vtab-team">Team</button>
         </div>
-        <div zzTabsPanel value="profile" id="vpanel-profile">Your profile.</div>
-        <div zzTabsPanel value="security" id="vpanel-security">Sign-in and sessions.</div>
+        <div zzTabsPanel value="profile" data-testid="vpanel-profile">Your profile.</div>
+        <div zzTabsPanel value="security" data-testid="vpanel-security">Sign-in and sessions.</div>
         <div zzTabsPanel value="billing">Invoices.</div>
         <div zzTabsPanel value="team">Members.</div>
       </section>

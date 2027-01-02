@@ -9,7 +9,7 @@ import { SplitParts } from "./split-parts.js";
   selector: "roving-app",
   imports: [RepeatedRoving, SplitParts],
   template: `
-    <acceptance-repeated-roving label="ssr" />
+    <acceptance-repeated-roving />
     <acceptance-split-parts label="ssr" />
   `,
 })

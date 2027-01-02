@@ -95,7 +95,6 @@ const parts = [
   { role: "toggle-group-item", value: "" },
   { role: "accordion-trigger", value: "" },
   { role: "popover-trigger", value: "false" },
-  { role: "tabs-trigger", value: "one" },
   { role: "radio-group-item", value: "standard" },
   { role: "toolbar-item", value: null },
   { role: "toolbar-toggle", value: "false" },
@@ -134,12 +133,11 @@ test("F3: every button part disabled by itself or its root and focusable has no 
   await expect(part("toggle")).toHaveAttribute("aria-pressed", "false");
   await expect(part("toggle-group-item")).toHaveAttribute("aria-pressed", "false");
   await expect(part("accordion-trigger")).toHaveAttribute("aria-expanded", "false");
-  await expect(part("tabs-trigger")).toHaveAttribute("aria-selected", "false");
   await expect(part("radio-group-item")).toHaveAttribute("aria-checked", "false");
   await expect(part("toolbar-toggle")).toHaveAttribute("aria-pressed", "false");
 
   // A click focuses a focusable disabled roving item in every engine, without selecting it.
-  for (const role of ["tabs-trigger", "radio-group-item", "toggle-group-item", "toolbar-item"]) {
+  for (const role of ["radio-group-item", "toggle-group-item", "toolbar-item"]) {
     await part("cut").focus();
     await preventNextMousedownFocus(page);
     await part(role).click({ force: true });
@@ -148,7 +146,6 @@ test("F3: every button part disabled by itself or its root and focusable has no 
   }
 
   await settle(page);
-  await expect(part("tabs-trigger-value")).toHaveText("one");
   await expect(part("radio-group-item-value")).toHaveText("standard");
   await expect(part("toggle-group-item-value")).toHaveText("");
 });
@@ -189,21 +186,6 @@ test("F4: arrows, Home and End reach focusable disabled items without selecting 
   await settle(page);
   await expect(part("toolbar-toggle-value")).toHaveText("false");
   await expect(part("toolbar-popover-trigger-value")).toHaveText("false");
-
-  // Automatic Tabs: a move focuses the disabled Trigger without selecting it.
-  await part("tabs-one").focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(part("tabs-trigger")).toBeFocused();
-  await settle(page);
-  await expect(part("tabs-trigger-value")).toHaveText("one");
-  await expect(part("tabs-trigger")).toHaveAttribute("aria-selected", "false");
-  await page.keyboard.press("ArrowRight");
-  await expect(part("tabs-three")).toBeFocused();
-  await expect(part("tabs-trigger-value")).toHaveText("three");
-  await page.keyboard.press("ArrowLeft");
-  await expect(part("tabs-trigger")).toBeFocused();
-  await settle(page);
-  await expect(part("tabs-trigger-value")).toHaveText("three");
 
   // A standalone RadioGroup: a move focuses the disabled radio without checking it.
   await part("radio-standard").focus();
@@ -261,11 +243,10 @@ test("F4: arrows, Home and End reach focusable disabled items without selecting 
   await expectTabStop(group, null);
 
   // Home and End reach focusable disabled endpoints: the tab stop follows focus, and the
-  // follow-focus Tabs and RadioGroup select or check nothing.
+  // RadioGroup keeps its selection.
   const endpoint = (role: string) => casePart(page, "endpoints", role);
 
   for (const [container, first, middle, last] of [
-    ["tabs", "tabs-first", "tabs-middle", "tabs-last"],
     ["radio-group", "radio-first", "radio-middle", "radio-last"],
     ["toolbar", "toolbar-first", "toolbar-middle", "toolbar-last"],
   ]) {
@@ -282,9 +263,6 @@ test("F4: arrows, Home and End reach focusable disabled items without selecting 
   }
 
   await settle(page);
-  await expect(endpoint("tabs-value")).toHaveText("middle");
-  await expect(endpoint("tabs-first")).toHaveAttribute("aria-selected", "false");
-  await expect(endpoint("tabs-last")).toHaveAttribute("aria-selected", "false");
   await expect(endpoint("radio-group-value")).toHaveText("air");
   await expect(endpoint("radio-first")).toHaveAttribute("aria-checked", "false");
   await expect(endpoint("radio-last")).toHaveAttribute("aria-checked", "false");

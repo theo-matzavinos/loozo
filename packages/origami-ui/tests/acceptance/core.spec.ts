@@ -1096,7 +1096,7 @@ async function untilFound(panel: Locator): Promise<string> {
   return "";
 }
 
-test("L8: native validation expands a collapsed Panel holding its form's first invalid control, so the browser focuses it; disabled blocks it and co-applied hiding stays", async ({
+test("L8: native validation expands a collapsed Panel holding its form's first invalid control, so the browser focuses it; disabled blocks it and the enclosing Tabs Panel stays hidden", async ({
   page,
   runtimeErrors,
 }, info) => {
@@ -1160,11 +1160,16 @@ test("L8: native validation expands a collapsed Panel holding its form's first i
   // Every submit leaves an invalid form unsubmitted.
   await expect(part("submits")).toHaveText("0");
 
-  // A co-applied Tabs Panel on an unselected tab keeps its own hiding, so the browser can't
+  // An enclosing Tabs Panel on an unselected tab keeps its own hiding, so the browser can't
   // focus the field there either.
   const tabs = (role: string) =>
     page.locator(`[data-collapsible-case="invalid-tabs"] [data-role="${role}"]`);
 
+  const contactId = await tabs("panel").getAttribute("id");
+  const detailsId = await tabs("details").getAttribute("id");
+  expect(contactId).not.toEqual(detailsId);
+  await expect(tabs("contact-tab")).toHaveAttribute("aria-controls", contactId ?? "");
+  await expect(tabs("trigger")).toHaveAttribute("aria-controls", detailsId ?? "");
   await tabs("notes-tab").click();
   await expect(tabs("panel")).toHaveAttribute("hidden", "");
   await tabs("submit").click();
@@ -1172,7 +1177,7 @@ test("L8: native validation expands a collapsed Panel holding its form's first i
   expect(await takeInvalid(page)).toEqual([{ role: "required", trusted: true }]);
   await settle(page);
   await expect(tabs("panel")).toHaveAttribute("hidden", "");
-  await expect(tabs("panel")).toHaveAttribute("data-expanded", "");
+  await expect(tabs("details")).toHaveAttribute("data-expanded", "");
 
   // A Panel on a component host whose own template holds the field.
   const hosted = (role: string) =>

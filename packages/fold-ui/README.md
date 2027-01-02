@@ -1099,7 +1099,7 @@ import { TabsParts } from "#ui/tabs";
 readonly view = signal<string | null>("all");
 ```
 
-`Tabs` switches between panels, over Origami's [Tabs](../origami-ui/tabs/README.md), which owns the behavior: selection, the arrow keys, roving focus and server rendering. `TabsList` is a row of text tabs, 36px tall and 20px apart on a 1px baseline; the selected `TabsTrigger` has `foreground` 600 text, a 2px underline and the green status-light dot, and the others muted 500 text. Each `TabsPanel` shows while its Trigger is selected:
+`Tabs` switches between panels, over Origami's [Tabs](../origami-ui/tabs/README.md), which owns the behavior: selection, the arrow keys, focus and server rendering. `TabsList` is a row of text tabs, 36px tall and 20px apart on a 1px baseline; the selected `TabsTrigger` has `foreground` 600 text, a 2px underline and the green status-light dot, and the others muted 500 text. Each `TabsPanel` shows while its Trigger is selected:
 
 <!-- prettier-ignore -->
 ```html
@@ -1125,17 +1125,17 @@ readonly view = signal<string | null>("all");
 <section foldTabs orientation="vertical" value="profile">…</section>
 ```
 
-- `Tabs`: the root. It takes `value` (two-way), `disabled`, `orientation` (`horizontal` by default, or `vertical`), `activation` (`automatic` by default: an arrow key selects; `manual`: Enter or Space does) and `class`, and emits `valueChange`. Its template reference, `#tabs="foldTabs"` with your prefix, has `state`, with `value`, `disabled`, `orientation` and `activation` signals.
+- `Tabs`: the root. It takes `value` (two-way), `orientation` (`horizontal` by default, or `vertical`), `activationMode` (`automatic` by default: an arrow key selects; `manual`: Enter or Space does) and `class`, and emits `valueChange`. Its template reference, `#tabs="foldTabs"` with your prefix, exposes the selected key through `state.value()`.
 - `TabsList`: the row, or the column when vertical. Name it with `aria-label` or `aria-labelledby`. It takes `class`.
-- `TabsTrigger`: a `<button>` tab. It takes `value` (required), `id`, `disabled`, `focusableWhenDisabled` and `class`. Its content can be any markup, such as a count or a 16px icon before the label.
-- `TabsPanel`: the content for the Trigger with the same `value`. It takes `value` (required), `id` and `class`.
+- `TabsTrigger`: a `<button>` tab. It takes `value` (required), `disabled` and `class`. Its content can be any markup, such as a count or a 16px icon before the label.
+- `TabsPanel`: the content for the Trigger with the same `value`. It takes `value` (required) and `class`.
 
-The value is yours: a tab with no matching value, or a `null` value, leaves nothing selected. The dot, the underline and the weight all follow Origami's `aria-selected`.
+Use unique nonempty keys without whitespace. Keep an enabled key selected whenever enabled buttons exist. If Archived becomes unavailable while selected, select All contracts in the same update. The dot, the underline and the weight all follow Origami's `aria-selected`.
 
 - **Vertical.** The List becomes a column beside the Panels, with its baseline on its inline end, and the selected tab's bar sits on it. Vertical tabs keep the dot's space on every row, so the labels line up and selecting one moves nothing; horizontal tabs show the dot only on the selected tab, so the label that loses it slides 14px.
 - **Few, short tabs.** The List doesn't scroll or wrap, so a long one overflows a narrow container. Use a Select, or vertical Tabs, for many.
 - **Heavy panels.** Every Panel is rendered while hidden; gate expensive content on `state.value()`, as above.
-- **Panel focus.** A Panel is a Tab stop with the focus ring, for reading or scrolling it from the keyboard. When it starts with a focusable element, give it `tabindex="-1"`.
+- **Panel focus.** Zag removes the selected Panel’s tab stop when it finds focusable content inside.
 - **Layout on a Panel.** fold sets no `display` on a Panel, so a `class="grid"` of yours is still hidden while another tab is selected.
 - **Not navigation.** For links between pages, use a `<nav>` of links with `aria-current="page"`, not Tabs.
 

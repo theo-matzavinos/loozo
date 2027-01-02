@@ -18,7 +18,7 @@ import {
 //
 // L8: a collapsed Collapsible whose Panel holds a required field, in a form that validates
 // natively, with controls for the root's hiding and disabled state, and one that collapses the
-// root as soon as the field gets focus; and an expanded Collapsible Panel co-applied with a Tabs
+// root as soon as the field gets focus; and an expanded Collapsible Panel inside a Tabs
 // Panel, whose Tabs root can hide it.
 
 /** A consumer component whose own template holds a required field; the Panel sits on its host. */
@@ -129,18 +129,20 @@ export class ContactFields {}
       <output data-role="submits">{{ invalidSubmits() }}</output>
     </section>
 
-    <h2>Expanded Collapsible Panel co-applied with a Tabs Panel</h2>
+    <h2>Expanded Collapsible Panel inside a Tabs Panel</h2>
     <section data-collapsible-case="invalid-tabs">
       <form (submit)="$event.preventDefault()">
         <div ogTabs value="contact">
-          <div ogTabsList>
+          <div ogTabsList aria-label="Contact form">
             <button ogTabsTrigger value="contact" data-role="contact-tab">Contact</button>
             <button ogTabsTrigger value="notes" data-role="notes-tab">Notes</button>
           </div>
-          <div ogCollapsible [(expanded)]="tabsExpanded">
-            <button ogCollapsibleTrigger data-role="trigger">Contact details</button>
-            <div ogTabsPanel ogCollapsiblePanel value="contact" data-role="panel">
-              <label>Email <input name="email" required data-role="required" /></label>
+          <div ogTabsPanel value="contact" data-role="panel">
+            <div ogCollapsible [(expanded)]="tabsExpanded">
+              <button ogCollapsibleTrigger data-role="trigger">Contact details</button>
+              <div ogCollapsiblePanel data-role="details">
+                <label>Email <input name="email" required data-role="required" /></label>
+              </div>
             </div>
           </div>
           <div ogTabsPanel value="notes">Notes</div>

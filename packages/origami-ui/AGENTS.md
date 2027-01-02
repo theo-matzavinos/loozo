@@ -10,27 +10,29 @@ a combination is two parts applied separately, each together with what it compos
 
 ### both write the same attribute
 
-angular binds both and whichever writes last wins. a part named here can't share an element with any other origami part that writes that attribute. a row says nothing about two writers it doesn't name, such as a Tabs Panel and a Collapsible Panel, which both write `hidden` and stay in scope.
+angular binds both and whichever writes last wins. a part named here can't share an element with any other origami part that writes that attribute. a row says nothing about two writers it doesn't name.
 
-| attribute                                            | parts                                                                                                                                    |
-| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `aria-labelledby`                                    | `ogFieldset`, `ogCheckboxGroup`, `ogSliderMultiple`, `ogColorPicker`, `ogColorArea`, `ogColorSwatchGroup`                                |
-| `data-disabled`                                      | `ogFieldset`, `ogColorPicker`, `ogColorArea`, `ogColorField`, `ogColorSwatchGroup`, `ogSplitterHandle`, `ogReorderList`, `ogReorderItem` |
-| `data-invalid`                                       | `ogFieldset`                                                                                                                             |
-| `data-orientation`                                   | `ogSlider`, `ogSliderMultiple`, `ogColorSlider`, `ogSplitter`                                                                            |
-| `data-dragging`                                      | `ogColorArea`, `ogSplitter`, `ogSplitterHandle`, `ogReorderList`, `ogReorderItem`                                                        |
-| `role`                                               | `ogSliderThumb`, `ogColorSliderThumb`, `ogColorAreaSlider`, `ogSplitterHandle`, `ogCarousel`, `ogReorderStatus`                          |
-| `inert`                                              | `ogSplitterPanel`, `ogNavigationMenuPanel`, `ogCarouselSlide`                                                                            |
-| `id`                                                 | `ogSplitterPanel`, `ogCarouselViewport`, `ogReorderInstructions`                                                                         |
-| `tabindex`                                           | `ogCarouselViewport`, `ogSplitterHandle`                                                                                                 |
-| `aria-orientation`, `aria-controls`, `aria-disabled` | `ogSplitterHandle`                                                                                                                       |
-| `aria-current`                                       | `ogTocLink`                                                                                                                              |
-| `hidden`                                             | `ogTabsIndicator`, `ogToggleGroupIndicator`, `ogRadioGroupIndicator`, which also share the `--og-indicator-*` variables                  |
-| the element's content                                | `ogReorderInstructions`, `ogReorderStatus`, also when the template writes it                                                             |
+| attribute                                            | parts                                                                                                                                       |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `aria-labelledby`                                    | `ogFieldset`, `ogCheckboxGroup`, `ogSliderMultiple`, `ogColorPicker`, `ogColorArea`, `ogColorSwatchGroup`                                   |
+| `data-disabled`                                      | `ogFieldset`, `ogColorPicker`, `ogColorArea`, `ogColorField`, `ogColorSwatchGroup`, `ogSplitterHandle`, `ogReorderList`, `ogReorderItem`    |
+| `data-invalid`                                       | `ogFieldset`                                                                                                                                |
+| `data-orientation`                                   | `ogSlider`, `ogSliderMultiple`, `ogColorSlider`, `ogSplitter`                                                                               |
+| `data-dragging`                                      | `ogColorArea`, `ogSplitter`, `ogSplitterHandle`, `ogReorderList`, `ogReorderItem`                                                           |
+| `role`                                               | `ogSliderThumb`, `ogColorSliderThumb`, `ogColorAreaSlider`, `ogSplitterHandle`, `ogCarousel`, `ogReorderStatus`                             |
+| `inert`                                              | `ogSplitterPanel`, `ogNavigationMenuPanel`, `ogCarouselSlide`                                                                               |
+| `id`                                                 | `ogSplitterPanel`, `ogCarouselViewport`, `ogReorderInstructions`, `ogTabs`, `ogTabsList`, `ogTabsTrigger`, `ogTabsPanel`, `ogTabsIndicator` |
+| `tabindex`                                           | `ogCarouselViewport`, `ogSplitterHandle`                                                                                                    |
+| `aria-orientation`, `aria-controls`, `aria-disabled` | `ogSplitterHandle`                                                                                                                          |
+| `aria-current`                                       | `ogTocLink`                                                                                                                                 |
+| `hidden`                                             | `ogTabsIndicator`, `ogToggleGroupIndicator`, `ogRadioGroupIndicator`                                                                        |
+| the element's content                                | `ogReorderInstructions`, `ogReorderStatus`, also when the template writes it                                                                |
 
 these pairs clash too, on the attributes they share:
 
 - two input parts that join a field themselves (number field, otp, file field, combobox, query field, password field, autocomplete, colour field), or one of them with `ogFieldControl`.
+- an `ogTabsTrigger` with `ogButton` or any part that composes it. both set the button's disabled state.
+- an `ogTabs` with a roving root listed below. they can share orientation or selection bindings and compete for keyboard navigation.
 - an `ogTabsPanel` with a tree root, an `ogTreeItem` or an `ogTreeGroup`.
 - an `ogTreeItem` with an `ogCollapsible` or an `ogField`.
 - an `ogSplitterPanel` with an `ogSplitterHandle`.
@@ -47,7 +49,7 @@ angular binds one attribute or model to both.
 ### both need the same shared part or owner
 
 - `ogButton` with a part that composes it, or two such parts: they share one `ogButton`. a control that needs both is a toolbar variant, such as `ogToolbarToggle`.
-- two roving roots (`ogTabs`, `ogToggleGroupSingle`, `ogToggleGroupMultiple`, `ogToolbar`, `ogRadioGroup`, `ogRating`, `ogTreeSingle`, `ogTreeMultiple`, `ogMenubar`, `ogMenuContent`, `ogColorSwatchGroup`): their items would share one arrow sequence and tab stop.
+- two roving roots (`ogToggleGroupSingle`, `ogToggleGroupMultiple`, `ogToolbar`, `ogRadioGroup`, `ogRating`, `ogTreeSingle`, `ogTreeMultiple`, `ogMenubar`, `ogMenuContent`, `ogColorSwatchGroup`): their items would share one arrow sequence and tab stop.
 - `ogAutocomplete` with another root that composes `ogPopover` or with `ogContextMenuTrigger`, and `ogAutocompleteContent` with another Popover Content.
 - a root that composes Popover (`ogMenu`, `ogHoverCard`, `ogAutocomplete`) with a Trigger, Anchor or Content that finds its owner through the nearest Popover and belongs to another root: it would take the part from its owner. the root goes beside that element, or inside it when it isn't a button, never between the part and its own root. its own parts and owner-named parts (the context-menu area's point anchor, the hover card's element Anchor) are supported.
 - `ogTreeGroup` with an `ogCollapsiblePanel` or `ogAccordionPanel`, and an `ogCollapsible` on the group's element or between a tree item and its group.

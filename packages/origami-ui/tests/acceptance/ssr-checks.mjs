@@ -331,8 +331,8 @@ for (const key of ["one", "two", "three"]) {
   const trigger = attributesOf(roving.html, `repeated-tab-${key}`);
   const panel = attributesOf(roving.html, `repeated-panel-${key}`);
 
-  assert.equal(trigger.get("aria-controls"), `ssr-repeated-panel-${key}`);
-  assert.equal(panel.get("id"), `ssr-repeated-panel-${key}`);
+  assert.ok(panel.get("id"));
+  assert.equal(trigger.get("aria-controls"), key === "three" ? panel.get("id") : undefined);
   assert.equal(panel.get("aria-labelledby"), trigger.get("id"));
 }
 

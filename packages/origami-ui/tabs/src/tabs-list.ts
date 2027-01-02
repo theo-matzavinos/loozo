@@ -1,21 +1,28 @@
-import { Directive, inject } from "@angular/core";
-import type { Signal } from "@angular/core";
+import { Directive, ElementRef, computed, inject } from "@angular/core";
 import { TabsContext } from "./tabs";
-import type { OrigamiTabsOrientation } from "./tabs";
 
-/**
- * The Triggers' container: static `role="tablist"` and `aria-orientation` from effective
- * Options. The consumer supplies its accessible name with `aria-label` or `aria-labelledby`.
- * Requires a nearest Tabs root.
- */
+/** Contains the tab buttons. Supply an accessible name with aria-label or aria-labelledby. */
 @Directive({
   selector: "[ogTabsList]",
   host: {
-    role: "tablist",
-    "[attr.aria-orientation]": "orientation()",
+    "[id]": "props().id",
+    "[attr.role]": "props().role",
+    "[attr.aria-orientation]": "props()['aria-orientation']",
+    "[attr.data-scope]": "props()['data-scope']",
+    "[attr.data-part]": "props()['data-part']",
+    "[attr.data-focus]": "props()['data-focus']",
+    "[attr.data-orientation]": "props()['data-orientation']",
+    "(keydown)": "readDirection($event); props().onkeydown($event)",
   },
 })
 export class OrigamiTabsList {
-  /** @internal Effective `aria-orientation`. */
-  protected readonly orientation: Signal<OrigamiTabsOrientation> = inject(TabsContext).orientation;
+  readonly #context = inject(TabsContext);
+  readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  /** @internal List attributes from the current machine snapshot. */
+  protected readonly props = computed(() => this.#context.api().getListProps());
+
+  /** @internal Read the List direction before Zag dispatches a horizontal arrow. */
+  protected readDirection(event: KeyboardEvent): void {
+    this.#context.readDirection(event, this.#element);
+  }
 }

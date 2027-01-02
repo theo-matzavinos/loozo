@@ -4,7 +4,7 @@ import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 
 /**
  * Effective Button configuration, replaced as a whole rather than merged with unused defaults.
- * Every Origami button part composes `ogButton` and supplies these Options from its own effective
+ * A part composing `ogButton` supplies these Options from its effective
  * disabled state, its root's or its own, and its own `focusableWhenDisabled`.
  */
 export abstract class OrigamiButtonOptions extends ɵReplaceableOptions {
@@ -32,8 +32,8 @@ export abstract class OrigamiButtonOptions extends ɵReplaceableOptions {
  * focusable disabled one still runs the consumer's own `(click)` listeners, so a consumer handler
  * checks the disabled state itself.
  *
- * Every Origami button part composes it and is its sole owner: Toggle, ToggleGroup items, the
- * Collapsible, Accordion, Popover and Tabs Triggers, RadioGroup items, Checkbox, Switch, the
+ * Parts that compose Button own it exclusively. They include Toggle, ToggleGroup items, the
+ * Collapsible, Accordion and Popover Triggers, RadioGroup items, Checkbox, Switch, the
  * Pagination items and steps, the Stepper Trigger, Next and Previous, the Sort Button, the password
  * field Toggle, the Rating items, the Tree item Toggles and the Toolbar's controls.
  * Use `ogButton` only on a plain button: applying it next to one of them, or two of them to one

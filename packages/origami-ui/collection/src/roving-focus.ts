@@ -28,7 +28,7 @@ function hasFocus(element: HTMLElement): boolean {
 export abstract class ɵOrigamiRovingFocusOptions {
   /** The arrow keys that move focus; horizontal arrows follow reading direction. */
   abstract readonly orientation: Signal<"horizontal" | "vertical" | "both">;
-  /** Values that should hold the tab stop when no item is focused (Tabs: the selected value). */
+  /** Values that should hold the tab stop when no item is focused (ToggleGroup: the pressed values). */
   abstract readonly preferred: Signal<readonly string[]>;
   /**
    * Whether members carry the roving tab stop as their DOM `tabindex`: the Context then writes

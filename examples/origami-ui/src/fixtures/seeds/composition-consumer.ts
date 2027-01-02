@@ -31,7 +31,7 @@ import {
   OrigamiTabsPanel,
   OrigamiTabsPanelOptions,
   type OrigamiTabsOrientation,
-  type OrigamiTabsActivation,
+  type OrigamiTabsActivationMode,
 } from "@loozo/origami-ui/tabs";
 import {
   OrigamiToggleGroupSingle,
@@ -152,7 +152,7 @@ export class TabsSettings {
   readonly value = signal<string | null>("profile");
   readonly disabled = signal(false);
   readonly orientation = signal<OrigamiTabsOrientation>("vertical");
-  readonly activation = signal<OrigamiTabsActivation>("manual");
+  readonly activationMode = signal<OrigamiTabsActivationMode>("manual");
 }
 
 /** Writable factory Options win over the unused root model, whose output stays silent. */
@@ -162,7 +162,7 @@ export class TabsSettings {
   hostDirectives: [
     {
       directive: OrigamiTabs,
-      inputs: ["value: lowerValue", "disabled: lowerDisabled"],
+      inputs: ["value: lowerValue"],
       outputs: ["valueChange: lowerValueChange"],
     },
   ],
@@ -172,7 +172,7 @@ export class FactoryTabs {
   readonly state = inject(OrigamiTabsState);
 }
 
-/** Existing Trigger Options: the consumer's own value input, also exposed as the Trigger's required one, and a value-derived ID. */
+/** Existing Trigger Options: the consumer's own value input, also exposed as the Trigger's required one, and the application saving state. */
 @Directive({
   selector: "button[consumerTab]",
   hostDirectives: [{ directive: OrigamiTabsTrigger, inputs: ["value: consumerTab"] }],
@@ -180,9 +180,9 @@ export class FactoryTabs {
 })
 export class ConsumerTab implements OrigamiTabsTriggerOptions {
   readonly value = input.required<string>({ alias: "consumerTab" });
-  readonly disabled = input(false, { transform: booleanAttribute });
-  readonly focusableWhenDisabled = signal(false);
-  readonly id = computed(() => `consumer-tab-${this.value()}`);
+  readonly unavailable = input(false, { alias: "disabled", transform: booleanAttribute });
+  readonly #settings = inject(TabsSettings);
+  readonly disabled = computed(() => this.unavailable() || this.#settings.disabled());
 }
 
 /** Factory Panel Options derived from the consumer's own value input, also exposed as the Panel's required one. */
@@ -193,7 +193,7 @@ export class ConsumerTab implements OrigamiTabsTriggerOptions {
     OrigamiTabsPanelOptions.provideFactory(() => {
       const panel = inject(ConsumerTabPanel);
 
-      return { value: panel.value, id: computed(() => `consumer-panel-${panel.value()}`) };
+      return { value: panel.value };
     }),
   ],
 })
@@ -581,7 +581,6 @@ export class UtilityObservation {
         factoryTabs
         #factoryTabs="factoryTabs"
         lowerValue="billing"
-        lowerDisabled
         (lowerValueChange)="unusedTabOutputs.update(increment)"
         data-testid="factory-tabs"
       >

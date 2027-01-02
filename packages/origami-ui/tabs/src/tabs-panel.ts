@@ -1,84 +1,51 @@
-import { DestroyRef, Directive, computed, inject, input } from "@angular/core";
+import { Directive, computed, inject, input } from "@angular/core";
 import type { Provider, Signal } from "@angular/core";
-import { injectDeferred, injectUniqueId, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
+import { injectDeferred, ɵReplaceableOptions } from "@loozo/origami-ui/utils";
 import { TabsContext } from "./tabs";
 
-/** Effective Panel configuration, used for visibility and mounted-only associations. */
+/** Effective key of a Tabs Panel. */
 export abstract class OrigamiTabsPanelOptions extends ɵReplaceableOptions {
-  /** The value whose selection shows this Panel and whose Trigger labels it. */
+  /** Nonempty, whitespace-free key of the Trigger that labels this Panel. */
   abstract readonly value: Signal<string>;
-  /** Effective DOM ID, named by the mounted Trigger's `aria-controls`. */
-  abstract readonly id: Signal<string>;
 
-  /** Replaces these Options with the object `factory` returns; it may call `inject()`. */
+  /** Replaces Panel Options in the composing directive's injection context. */
   static provideFactory(factory: () => OrigamiTabsPanelOptions): Provider {
     return { provide: OrigamiTabsPanelOptions, useFactory: factory };
   }
 }
 
-/**
- * Static `role="tabpanel"` content for the Trigger of the same value. It is `hidden` unless
- * its value is the root value, whether or not a Trigger with that value is mounted, and
- * carries `data-selected` while shown and the nearest root's effective `data-orientation`.
- * `aria-labelledby` names only a mounted Trigger of the same value. A static `tabindex="0"` makes the Panel a tab stop for
- * content without focusable children; a consumer's static `tabindex` overrides it. Panels have
- * no enter/exit Presence: gate heavy content with the root's State. Requires a nearest Tabs root.
- */
+/** Content labelled by the matching tab button. Unselected Panels stay mounted and hidden. */
 @Directive({
   selector: "[ogTabsPanel]",
   providers: [OrigamiTabsPanelOptions.provideExisting(() => OrigamiTabsPanel)],
   host: {
-    role: "tabpanel",
-    tabindex: "0",
-    "[id]": "effectiveId()",
-    "[attr.aria-labelledby]": "triggerId()",
+    "[id]": "props().id",
+    "[attr.role]": "props().role",
+    "[attr.tabindex]": "props().tabindex",
+    "[attr.aria-labelledby]": "props()['aria-labelledby']",
     "[attr.hidden]": "hiddenAttribute()",
-    "[attr.data-selected]": "selectedAttribute()",
-    "[attr.data-orientation]": "orientation()",
+    "[attr.data-scope]": "props()['data-scope']",
+    "[attr.data-part]": "props()['data-part']",
+    "[attr.data-ownedby]": "props()['data-ownedby']",
+    "[attr.data-selected]": "props()['data-selected']",
+    "[attr.data-orientation]": "props()['data-orientation']",
   },
 })
 export class OrigamiTabsPanel implements OrigamiTabsPanelOptions {
-  /**
-   * Own value input, required: give each Panel its Trigger's value, since a generated one
-   * could pair with nothing. Replaced Options supply the effective value.
-   */
+  /** Required nonempty, whitespace-free key shared with one Trigger in this root. */
   readonly value = input.required<string>();
-  /** Own ID input, default opaque hydration-stable generated identity; replaced Options supply the effective ID. */
-  readonly id = input(injectUniqueId("tabs-panel"));
 
-  readonly #options = injectDeferred(OrigamiTabsPanelOptions);
   readonly #context = inject(TabsContext);
-  readonly #selected = computed(() => this.#context.value() === this.#options().value());
-
-  /** @internal The nearest root's effective `data-orientation`. */
-  protected readonly orientation = this.#context.orientation;
-  /** @internal Readonly effective host identity. */
-  protected readonly effectiveId = computed(() => this.#options().id());
-  /** @internal Mounted-only labelling association. */
-  protected readonly triggerId = computed(() => this.#context.triggerId(this.#options().value()));
-
-  /** @internal Hidden unless selected. */
+  readonly #options = injectDeferred(OrigamiTabsPanelOptions);
+  /** @internal Attributes of the corresponding Zag content. */
+  protected readonly props = computed(() =>
+    this.#context.api().getContentProps({ value: this.#options().value() }),
+  );
+  /** @internal Remove the boolean attribute when the Panel is selected. */
   protected readonly hiddenAttribute = computed(() => {
-    if (this.#selected()) {
-      return null;
-    }
-
-    return "";
-  });
-
-  /** @internal Selected host marker. */
-  protected readonly selectedAttribute = computed(() => {
-    if (this.#selected()) {
+    if (this.props().hidden) {
       return "";
     }
-
     return null;
   });
-
-  readonly #destroyRef = inject(DestroyRef);
-
-  /** @internal Registers this Panel once Angular has set its inputs. */
-  ngOnInit(): void {
-    this.#context.registerPanel(this.#options, this.#destroyRef);
-  }
 }

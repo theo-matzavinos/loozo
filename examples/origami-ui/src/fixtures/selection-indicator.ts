@@ -26,7 +26,7 @@ import {
   OrigamiTabsPanel,
   OrigamiTabsTrigger,
 } from "@loozo/origami-ui/tabs";
-import type { OrigamiTabsActivation, OrigamiTabsOrientation } from "@loozo/origami-ui/tabs";
+import type { OrigamiTabsActivationMode, OrigamiTabsOrientation } from "@loozo/origami-ui/tabs";
 import {
   OrigamiToggleGroupIndicator,
   OrigamiToggleGroupItem,
@@ -172,7 +172,20 @@ const keys = ["a", "b", "c", "d", "e", "f", "g", "h"];
       background: rgb(64 160 255 / 0.3);
       outline: 1px solid rgb(64 160 255);
     }
-    acceptance-selection-indicator-fixture.si-motion .si-mark {
+    acceptance-selection-indicator-fixture [ogTabsIndicator] {
+      direction: ltr;
+      left: var(--left);
+      top: var(--top);
+      width: var(--width);
+      height: var(--height);
+      --transition-duration: 0ms;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      acceptance-selection-indicator-fixture.si-motion [ogTabsIndicator] {
+        --transition-duration: 600ms;
+      }
+    }
+    acceptance-selection-indicator-fixture.si-motion .si-mark:not([ogTabsIndicator]) {
       transition:
         left 600ms linear,
         top 600ms linear,
@@ -463,16 +476,24 @@ const keys = ["a", "b", "c", "d", "e", "f", "g", "h"];
           data-testid="tabs"
           [(value)]="tab"
           [orientation]="orientation()"
-          [activation]="activation()"
+          [activationMode]="activation()"
         >
           <div ogTabsList aria-label="Tabs" class="si-frame" data-testid="tabs-frame">
-            @for (item of items(); track item.key) {
-              <button ogTabsTrigger [value]="item.value" [attr.data-testid]="'tab-' + item.key">
-                Tab {{ label(item.key) }}
+            @for (key of keys; track key) {
+              <button
+                ogTabsTrigger
+                [value]="key"
+                [disabled]="tab() === null"
+                [attr.data-testid]="'tab-' + key"
+              >
+                Tab {{ label(key) }}
               </button>
             }
             <span ogTabsIndicator class="si-mark" data-testid="tabs-mark"></span>
           </div>
+          @for (key of keys; track key) {
+            <div ogTabsPanel [value]="key">Panel {{ key }}</div>
+          }
         </section>
 
         <section>
@@ -727,17 +748,21 @@ const keys = ["a", "b", "c", "d", "e", "f", "g", "h"];
     </section>
 
     <section>
-      <div ogTabs value="b" data-testid="teardown-tabs">
-        <div ogTabsList aria-label="Teardown" class="si-frame" data-testid="teardown-frame">
-          <button ogTabsTrigger value="a" data-testid="teardown-a">Teardown a</button>
-          <button ogTabsTrigger value="b" data-testid="teardown-b">Teardown b</button>
-          @if (teardownItem()) {
-            <button ogTabsTrigger value="c" data-testid="teardown-c">Teardown c</button>
-          }
-          @if (teardownIndicator()) {
-            <span ogTabsIndicator class="si-mark" data-testid="teardown-mark"></span>
-          }
-        </div>
+      <div
+        ogToggleGroupSingle
+        value="b"
+        aria-label="Teardown"
+        class="si-frame"
+        data-testid="teardown-frame"
+      >
+        <button ogToggleGroupItem value="a" data-testid="teardown-a">Teardown a</button>
+        <button ogToggleGroupItem value="b" data-testid="teardown-b">Teardown b</button>
+        @if (teardownItem()) {
+          <button ogToggleGroupItem value="c" data-testid="teardown-c">Teardown c</button>
+        }
+        @if (teardownIndicator()) {
+          <span ogToggleGroupIndicator class="si-mark" data-testid="teardown-mark"></span>
+        }
       </div>
     </section>
 
@@ -745,36 +770,39 @@ const keys = ["a", "b", "c", "d", "e", "f", "g", "h"];
       <button type="button" data-testid="mount-fractional" (click)="fractionalMark.set(true)">
         Mount the fractional frame's Indicator
       </button>
-      <div ogTabs value="d" data-testid="fractional-tabs">
-        <div
-          ogTabsList
-          aria-label="Fractional"
-          class="si-frame si-fractional"
-          data-testid="fractional-frame"
-        >
-          @for (key of fractionalKeys; track key) {
-            <button ogTabsTrigger [value]="key" [attr.data-testid]="'fractional-' + key">
-              Fractional {{ key }}
-            </button>
-          }
-          @if (fractionalMark()) {
-            <span ogTabsIndicator class="si-mark" data-testid="fractional-mark"></span>
-          }
-        </div>
+      <div
+        ogToggleGroupSingle
+        value="d"
+        aria-label="Fractional"
+        class="si-frame si-fractional"
+        data-testid="fractional-frame"
+      >
+        @for (key of fractionalKeys; track key) {
+          <button ogToggleGroupItem [value]="key" [attr.data-testid]="'fractional-' + key">
+            Fractional {{ key }}
+          </button>
+        }
+        @if (fractionalMark()) {
+          <span ogToggleGroupIndicator class="si-mark" data-testid="fractional-mark"></span>
+        }
       </div>
     </section>
 
     <section>
       <div class="si-columns" data-testid="columns">
-        <div ogTabs value="b" data-testid="columns-tabs">
-          <div ogTabsList aria-label="Columns" class="si-columns-frame" data-testid="columns-frame">
-            @for (key of fractionalKeys; track key) {
-              <button ogTabsTrigger [value]="key" [attr.data-testid]="'columns-' + key">
-                Column {{ key }}
-              </button>
-            }
-            <span ogTabsIndicator class="si-mark" data-testid="columns-mark"></span>
-          </div>
+        <div
+          ogToggleGroupSingle
+          value="b"
+          aria-label="Columns"
+          class="si-columns-frame"
+          data-testid="columns-frame"
+        >
+          @for (key of fractionalKeys; track key) {
+            <button ogToggleGroupItem [value]="key" [attr.data-testid]="'columns-' + key">
+              Column {{ key }}
+            </button>
+          }
+          <span ogToggleGroupIndicator class="si-mark" data-testid="columns-mark"></span>
         </div>
       </div>
     </section>
@@ -784,21 +812,20 @@ const keys = ["a", "b", "c", "d", "e", "f", "g", "h"];
         Show the hidden frame
       </button>
       <div class="si-small-scale">
-        <div ogTabs value="d" data-testid="hidden-frame-tabs">
-          <div
-            ogTabsList
-            aria-label="Hidden frame"
-            class="si-frame si-small-scale-frame"
-            data-testid="hidden-frame-frame"
-            [style.display]="hiddenFrameShown() ? null : 'none'"
-          >
-            @for (key of fractionalKeys; track key) {
-              <button ogTabsTrigger [value]="key" [attr.data-testid]="'hidden-frame-' + key">
-                Hidden {{ key }}
-              </button>
-            }
-            <span ogTabsIndicator class="si-mark" data-testid="hidden-frame-mark"></span>
-          </div>
+        <div
+          ogToggleGroupSingle
+          value="d"
+          aria-label="Hidden frame"
+          class="si-frame si-small-scale-frame"
+          data-testid="hidden-frame-frame"
+          [style.display]="hiddenFrameShown() ? null : 'none'"
+        >
+          @for (key of fractionalKeys; track key) {
+            <button ogToggleGroupItem [value]="key" [attr.data-testid]="'hidden-frame-' + key">
+              Hidden {{ key }}
+            </button>
+          }
+          <span ogToggleGroupIndicator class="si-mark" data-testid="hidden-frame-mark"></span>
         </div>
       </div>
     </section>
@@ -808,22 +835,21 @@ const keys = ["a", "b", "c", "d", "e", "f", "g", "h"];
         Mount the small-scale frame's Indicator
       </button>
       <div class="si-small-scale">
-        <div ogTabs value="d" data-testid="small-scale-tabs">
-          <div
-            ogTabsList
-            aria-label="Small scale"
-            class="si-frame si-small-scale-frame"
-            data-testid="small-scale-frame"
-          >
-            @for (key of fractionalKeys; track key) {
-              <button ogTabsTrigger [value]="key" [attr.data-testid]="'small-scale-' + key">
-                Small {{ key }}
-              </button>
-            }
-            @if (smallScaleMark()) {
-              <span ogTabsIndicator class="si-mark" data-testid="small-scale-mark"></span>
-            }
-          </div>
+        <div
+          ogToggleGroupSingle
+          value="d"
+          aria-label="Small scale"
+          class="si-frame si-small-scale-frame"
+          data-testid="small-scale-frame"
+        >
+          @for (key of fractionalKeys; track key) {
+            <button ogToggleGroupItem [value]="key" [attr.data-testid]="'small-scale-' + key">
+              Small {{ key }}
+            </button>
+          }
+          @if (smallScaleMark()) {
+            <span ogToggleGroupIndicator class="si-mark" data-testid="small-scale-mark"></span>
+          }
         </div>
       </div>
     </section>
@@ -838,7 +864,7 @@ export class SelectionIndicatorFixture {
   readonly layout = signal<Layout>("plain");
   readonly dir = signal<"ltr" | "rtl">("ltr");
   readonly orientation = signal<OrigamiTabsOrientation>("horizontal");
-  readonly activation = signal<OrigamiTabsActivation>("automatic");
+  readonly activation = signal<OrigamiTabsActivationMode>("automatic");
   readonly toolbarOrientation = signal<OrigamiToolbarOrientation>("horizontal");
   readonly motion = signal(false);
   readonly order = signal(keys);
@@ -965,7 +991,9 @@ export class SelectionIndicatorFixture {
   }
 
   select(value: string | null): void {
-    this.tab.set(value);
+    if (value !== "missing") {
+      this.tab.set(value);
+    }
     this.mark.set(value);
     this.radio.set(value);
   }

@@ -49,7 +49,6 @@ export const directButtonParts = new Set([
   "OrigamiStepperPrevious",
   "OrigamiStepperTrigger",
   "OrigamiSwitch",
-  "OrigamiTabsTrigger",
   "OrigamiToastClose",
   "OrigamiToggle",
   "OrigamiToolbarItem",
