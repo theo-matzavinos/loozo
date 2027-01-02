@@ -383,7 +383,6 @@ export function emit(
   // copies in declaration order, then destinations (each record's own and its `..` winner's)
   // in id order.
   function imports(list: readonly Declaration[]) {
-    const members = new Set(list);
     const helpers = ["record"];
 
     for (const helper of ["nativePath", "effectivePath"] as const) {
@@ -416,13 +415,7 @@ export function emit(
       helpers.push("extension");
     }
 
-    const read: Declaration[] = [];
-
-    for (const declaration of members) {
-      if (recordOrder.has(declaration) && readsCopy(declaration)) {
-        read.push(declaration);
-      }
-    }
+    const read = list.filter(readsCopy);
 
     read.sort((a, b) => recordOrder.get(a)! - recordOrder.get(b)!);
 
