@@ -475,7 +475,9 @@ export function createDestinationHandle<
     let to: unknown;
     let close = false;
 
-    for (const [key, value] of Object.entries(record)) {
+    for (const entry of Object.entries(record)) {
+      const [key, value] = entry;
+
       if (key === "to") {
         to = value;
       } else if (key === "close") {
@@ -487,7 +489,7 @@ export function createDestinationHandle<
       } else if (key === "params" || key === "search" || key === "fragment") {
         values[key] = value;
       } else {
-        rest.push([key, value]);
+        rest.push(entry);
       }
     }
 
