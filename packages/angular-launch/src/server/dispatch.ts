@@ -300,13 +300,23 @@ interface ChainArgs {
  */
 async function runChain(
   chain: readonly ChainMiddleware[],
-  context: object,
-  args: ChainArgs,
-  track: (continuation: Promise<unknown>) => void,
-  execution: EffectExecution | undefined,
-  expected: ExpectedFailure,
-  querySignal: AbortSignal | undefined,
-  last: (active: EffectExecution | undefined) => Promise<void>,
+  {
+    context,
+    args,
+    track,
+    execution,
+    expected,
+    querySignal,
+    last,
+  }: {
+    context: object;
+    args: ChainArgs;
+    track: (continuation: Promise<unknown>) => void;
+    execution: EffectExecution | undefined;
+    expected: ExpectedFailure;
+    querySignal: AbortSignal | undefined;
+    last: (active: EffectExecution | undefined) => Promise<void>;
+  },
 ): Promise<void> {
   async function step(index: number, active: EffectExecution | undefined): Promise<void> {
     if (index === chain.length) {
@@ -583,15 +593,14 @@ export async function runProcedure(
     const querySignal = procedure.kind === "query" ? signal : undefined;
     try {
       // The route's middleware runs before validation, so it never sees the raw input.
-      await runChain(
-        namespace.use,
+      await runChain(namespace.use, {
         context,
-        { input: undefined, request, signal, response },
+        args: { input: undefined, request, signal, response },
         track,
-        namespace.effect,
+        execution: namespace.effect,
         expected,
         querySignal,
-        async (routeExecution) => {
+        last: async (routeExecution) => {
           let input: unknown;
 
           if (procedure.input) {
@@ -610,15 +619,14 @@ export async function runProcedure(
             return;
           }
 
-          await runChain(
-            procedure.use,
+          await runChain(procedure.use, {
             context,
-            { input, request, signal, response },
+            args: { input, request, signal, response },
             track,
-            routeExecution,
+            execution: routeExecution,
             expected,
             querySignal,
-            async (handlerExecution) => {
+            last: async (handlerExecution) => {
               const args: Record<string, unknown> = { context, input, request, signal, response };
 
               if (isChannel) {
@@ -673,9 +681,9 @@ export async function runProcedure(
               await finished.promise;
               reply = { status: 200, body: null };
             },
-          );
+          });
         },
-      );
+      });
     } catch (error) {
       if (signal.aborted && namespace.effect?.isInterruption(error)) {
         return failure("INTERNAL");
