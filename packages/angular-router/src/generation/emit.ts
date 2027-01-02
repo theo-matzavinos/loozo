@@ -338,13 +338,15 @@ export function emit(
         parts.push(`...extension(${name})`);
       }
 
-      if (declaration.group && usesCallbacks(declaration)) {
+      const needsCallbacks = usesCallbacks(declaration);
+
+      if (declaration.group && needsCallbacks) {
         parts.push(`...owned(${claims(declaration)}, callbacks(${name}))`);
       } else if (declaration.group) {
         parts.push(`...owned(${claims(declaration)})`);
-      } else if (usesCallbacks(declaration) && declaration.anchorLeaf) {
+      } else if (needsCallbacks && declaration.anchorLeaf) {
         parts.push(`...callbacks(${name}, { onlyAtEnd: true })`);
-      } else if (usesCallbacks(declaration)) {
+      } else if (needsCallbacks) {
         parts.push(`...callbacks(${name})`);
       }
 
