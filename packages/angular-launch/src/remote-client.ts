@@ -318,15 +318,13 @@ function stream(
         return refusedStream(own(new RpcError("FORBIDDEN", 403)));
       }
 
-      return openStream(
-        `/_rpc/${group}/${method.name}`,
-        input,
-        method.errors,
+      return openStream(`/_rpc/${group}/${method.name}`, input, {
+        declared: method.errors,
         own,
         options,
         opened,
         translate,
-      );
+      });
     },
   };
 }
@@ -355,7 +353,7 @@ function channel(
     }
   }
 
-  return openChannel(path, method.errors, own, options, opened, refused, translate);
+  return openChannel(path, { declared: method.errors, own, options, opened, refused, translate });
 }
 
 export function injectClient(
