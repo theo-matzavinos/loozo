@@ -592,7 +592,8 @@ export const routes: Routes = [${top.map((declaration) => record(declaration, ro
 
   // One entry per line, so adding or removing a route changes only its own lines.
   for (const declaration of primary) {
-    const entry = [`schema: RouteSchema<typeof route_${names.get(declaration)}>`];
+    const routeType = `typeof route_${names.get(declaration)}`;
+    const entry = [`schema: RouteSchema<${routeType}>`];
     const winner = winners.get(declaration);
 
     if (winner) {
@@ -601,7 +602,7 @@ export const routes: Routes = [${top.map((declaration) => record(declaration, ro
 
     if (declaration.extension && memberTypes.size > 0) {
       const members = Array.from(memberTypes, ([member, local]) => {
-        return `readonly ${member}: ${local}<typeof route_${names.get(declaration)}>`;
+        return `readonly ${member}: ${local}<${routeType}>`;
       });
 
       entry.push(`members: { ${members.join("; ")} }`);
