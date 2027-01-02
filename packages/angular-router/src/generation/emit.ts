@@ -144,10 +144,6 @@ export function emit(
 
   const records = declarations.filter((declaration) => declaration.retained || declaration.target);
 
-  if (records.length === 0) {
-    return desired;
-  }
-
   // Options Angular takes as they are, read from the route copy itself.
   function usesNative(declaration: Declaration): boolean {
     return ["providers", "data", "canDeactivate", "runGuardsAndResolvers", "errorComponent"].some(
